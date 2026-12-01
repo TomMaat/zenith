@@ -3957,6 +3957,7 @@ client.on('interactionCreate', async (i) => {
 
     if (i.customId === 'legit_approve') {
       try {
+        await i.deferReply({ ephemeral: true });
         const votes = await getLegitVotes();
         votes.approve = votes.approve.filter(id => id !== i.user.id);
         votes.reject = votes.reject.filter(id => id !== i.user.id);
@@ -3965,20 +3966,20 @@ client.on('interactionCreate', async (i) => {
         const newConfirmed = confirmed.filter(id => id !== i.user.id);
         if (newConfirmed.length !== confirmed.length) await saveConfirmedRejects(newConfirmed);
         await saveLegitVotes(votes);
-        await refreshLegitPoll();
-        await i.reply({ content: '✅ Saved as **Legit**.', ephemeral: true });
-        await logVote(i.user.id, 'approve', '**Are we legit?**');
+        await i.editReply({ content: '✅ Saved as **Legit**.' });
+        refreshLegitPoll().catch(function () {});
+        logVote(i.user.id, 'approve', '**Are we legit?**').catch(function () {});
       } catch (e) { try { if (i.deferred || i.replied) await i.followUp({ content: `Error: ${e.message}`, ephemeral: true }); else await i.reply({ content: `Error: ${e.message}`, ephemeral: true }); } catch (_) {} }
       return;
     }
 
     if (i.customId === 'legit_reject') {
       try {
-        const guild = await client.guilds.fetch(GUILD_ID);
+        await i.deferReply({ ephemeral: true });
         const tickets = await getTickets();
         const existingNotLegit = Object.entries(tickets).find(([_, t]) => t.userId === i.user.id && t.categorie === 'notlegit');
-        if (existingNotLegit) return i.reply({ content: `You already have an open proof ticket: <#${existingNotLegit[0]}>.`, ephemeral: true });
-        await i.deferReply({ ephemeral: true });
+        if (existingNotLegit) return i.editReply({ content: `You already have an open proof ticket: <#${existingNotLegit[0]}>.` });
+        const guild = await client.guilds.fetch(GUILD_ID);
         const cat = TICKET_CATEGORIES.notlegit;
         const channelName = `notlegit-${i.user.username}`.toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 90);
         const ticketChannel = await guild.channels.create({
