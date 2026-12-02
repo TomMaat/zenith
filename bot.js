@@ -110,6 +110,8 @@ const MENUS = {
              plans: ['1 month', 'lifetime'], choices: RR_PLAN_CHOICES },
   prem:   { slug: 'prem',  name: 'Rob Run Premium External', title: 'Rob Run Premium External Keys', command: 'premgen',
              plans: ['1 month', 'lifetime'], choices: RR_PLAN_CHOICES },
+  roblox: { slug: 'roblox', name: 'Roblox', title: 'Roblox Keys', command: 'robloxgen',
+             plans: ['1 month', 'lifetime'], choices: RR_PLAN_CHOICES },
 };
 
 function isKnownPlan(plan) {
@@ -753,6 +755,15 @@ function createKeySystem(opts) {
       ],
     },
     {
+      name: 'robloxgen',
+      description: 'Generate Roblox license keys',
+      options: [
+        { name: 'plan', description: 'Plan for the keys', type: 3, required: true, choices: RR_PLAN_CHOICES },
+        { name: 'amount', description: 'How many keys (1-25)', type: 4, required: false, min_value: 1, max_value: 25 },
+        { name: 'note', description: 'Optional note', type: 3, required: false },
+      ],
+    },
+    {
       name: 'keyinfo',
       description: 'Show info about a license key',
       options: [{ name: 'key', description: 'License key', type: 3, required: true }],
@@ -1111,7 +1122,7 @@ function createKeySystem(opts) {
     if (!i.isChatInputCommand()) return false;
 
     const name = i.commandName;
-    const known = ['fivemgen', 'rrgen', 'retracgen', 'cs2gen', 'luxisgen', 'hxgen', 'premgen', 'keyinfo', 'keyreset', 'keyrevoke', 'keylist', 'pause', 'extend', 'shorten', 'newloader'];
+    const known = ['fivemgen', 'rrgen', 'retracgen', 'cs2gen', 'luxisgen', 'hxgen', 'premgen', 'robloxgen', 'keyinfo', 'keyreset', 'keyrevoke', 'keylist', 'pause', 'extend', 'shorten', 'newloader'];
     if (known.indexOf(name) === -1) return false;
 
     // Full admins can manage everything. Product admins are scoped to their own menu.
@@ -1128,7 +1139,8 @@ function createKeySystem(opts) {
     if ((scope && name === 'luxisgen' && scope !== 'luxis') ||
         (scope && name === 'hxgen' && scope !== 'hx') ||
         (scope && name === 'newloader') ||
-        (scope && name === 'premgen')) {
+        (scope && name === 'premgen') ||
+        (scope && name === 'robloxgen')) {
       await i.reply({ content: '❌ This command is not available for your product.', ephemeral: true });
       return true;
     }
@@ -1151,6 +1163,7 @@ function createKeySystem(opts) {
       else if (name === 'luxisgen') await cmdGen(i, 'luxis');
       else if (name === 'hxgen') await cmdGen(i, 'hx');
       else if (name === 'premgen') await cmdGen(i, 'prem');
+      else if (name === 'robloxgen') await cmdGen(i, 'roblox');
       else if (name === 'keyinfo') await cmdKeyinfo(i);
       else if (name === 'keyreset') await cmdKeyreset(i);
       else if (name === 'keyrevoke') await cmdKeyrevoke(i);
@@ -1817,6 +1830,14 @@ const rest = new REST({ version: '10' }).setToken(TOKEN);
     if (byName.premgen) {
       permissions.push({
         id: byName.premgen,
+        permissions: owners.map(function (uid) {
+          return { id: uid, type: 1, permission: true };
+        }),
+      });
+    }
+    if (byName.robloxgen) {
+      permissions.push({
+        id: byName.robloxgen,
         permissions: owners.map(function (uid) {
           return { id: uid, type: 1, permission: true };
         }),
@@ -3090,7 +3111,7 @@ client.on('interactionCreate', async (i) => {
   // ===== License keys =====
   if (await keyApi.handleInteraction(i)) {
     // Refresh the key overview right away after an admin key command.
-    if (['fivemgen', 'rrgen', 'retracgen', 'cs2gen', 'luxisgen', 'hxgen', 'premgen', 'keyreset', 'keyrevoke', 'pause', 'extend', 'shorten'].indexOf(i.commandName) !== -1) {
+    if (['fivemgen', 'rrgen', 'retracgen', 'cs2gen', 'luxisgen', 'hxgen', 'premgen', 'robloxgen', 'keyreset', 'keyrevoke', 'pause', 'extend', 'shorten'].indexOf(i.commandName) !== -1) {
       updateKeyOverview().catch(() => {});
     }
     return;
