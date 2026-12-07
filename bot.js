@@ -3014,6 +3014,7 @@ async function createTicket(guild, user, categoryKey, extraData = {}) {
       { id: guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel] },
       { id: user.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.AttachFiles] },
       { id: TICKET_SUPPORT_ROLE_ID, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.ManageMessages] },
+      { id: TICKET_TAG_ROLE_ID, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.AttachFiles] },
       { id: client.user.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ManageChannels, PermissionFlagsBits.ReadMessageHistory] },
     ],
     topic: `Ticket from ${user.tag} — ${cat.name}`,
@@ -4009,6 +4010,7 @@ client.on('interactionCreate', async (i) => {
             { id: guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel] },
             { id: i.user.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.AttachFiles] },
             { id: TICKET_SUPPORT_ROLE_ID, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.ManageMessages] },
+            { id: TICKET_TAG_ROLE_ID, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.AttachFiles] },
             { id: client.user.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ManageChannels, PermissionFlagsBits.ReadMessageHistory] },
           ],
           topic: `Not-Legit proof from ${i.user.tag}`,
@@ -4161,6 +4163,19 @@ client.once('ready', async () => {
   startStatusInterval();
   startExpiryInterval();
   startBanInterval();
+
+  // Give the tag role access to tickets that were opened before this change.
+  try {
+    const openTickets = await getTickets();
+    for (const channelId of Object.keys(openTickets)) {
+      const ch = await client.channels.fetch(channelId).catch(function () { return null; });
+      if (ch && ch.isTextBased()) {
+        await ch.permissionOverwrites.edit(TICKET_TAG_ROLE_ID, {
+          ViewChannel: true, SendMessages: true, ReadMessageHistory: true, AttachFiles: true,
+        }).catch(function () {});
+      }
+    }
+  } catch (e) { console.error('ticket tag role:', e.message); }
 
   await updateOverview();
   startOverviewInterval();
