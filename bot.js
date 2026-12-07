@@ -366,11 +366,13 @@ function createKeySystem(opts) {
       }
 
       let dirty = false;
+      let justActivated = false;
 
       if (!rec.hwid) {
         rec.hwid = hwid;
         if (!rec.activatedAt) {
           rec.activatedAt = now;
+          justActivated = true;
           const dur = PLAN_MS[rec.plan];
           rec.expiresAt = (dur === null || dur === undefined)
             ? null
@@ -399,6 +401,8 @@ function createKeySystem(opts) {
           body: {
             ok: true,
             plan: rec.plan,
+            menu: rec.menu || 'fivem',
+            justActivated: justActivated,
             expiresAt: expiresAt,
             activatedAt: rec.activatedAt || null,
             sig: signAuth(key, hwid, expiresAt),
@@ -552,6 +556,18 @@ function createKeySystem(opts) {
 
       try {
         const out = await authLogin(key, hwid, username);
+        if (out.status === 200 && (out.body.menu || 'fivem') === 'fivem') {
+          const body = out.body;
+          const logFields = [
+            { name: 'Key', value: '`' + key.slice(0, 8) + '-****-****-****-' + key.slice(-4) + '`', inline: true },
+            { name: 'Plan', value: body.plan || '?', inline: true },
+            { name: 'User', value: username ? String(username).slice(0, 64) : '—', inline: true },
+            { name: 'HWID', value: '`' + maskHwid(hwid) + '`', inline: false },
+            { name: 'Expires', value: body.expiresAt === null ? 'Lifetime' : formatStamp(body.expiresAt), inline: true },
+          ];
+          logFivemEvent(body.justActivated ? '🔑 FiveM key activated' : '🎮 FiveM cheat opened', logFields)
+            .catch(function () {});
+        }
         sendJson(res, out.status, out.body);
       } catch (e) {
         sendJson(res, 500, { ok: false, error: 'server_error' });
@@ -1229,6 +1245,7 @@ const NOT_LEGIT_TICKET_CATEGORY_ID = '1568757119774097559';
 const PAYMENT_METHODS_CHANNEL_ID = '1568415315690258493';
 const PRODUCT_PANEL_CHANNEL_ID = '1568762246270681129';
 const KEY_OVERVIEW_CHANNEL_ID = '1570948087671820310';
+const FIVEM_LOG_CHANNEL_ID = '1579603150921277572';
 const WELCOME_CHANNEL_ID = '1565405396527489134';
 const STATUS_INTERVAL = 8000;
 
@@ -1628,6 +1645,23 @@ function createSiteApi(getClient) {
   }
 
   return { handleHttp };
+}
+
+// ===== FiveM cheat log =====
+async function logFivemEvent(title, fields) {
+  try {
+    const channel = await client.channels.fetch(FIVEM_LOG_CHANNEL_ID).catch(function () { return null; });
+    if (!channel || !channel.isTextBased()) return;
+    await channel.send({
+      embeds: [new EmbedBuilder()
+        .setTitle(title)
+        .setColor(COLOR_LIGHT_BLUE)
+        .setThumbnail(LOGO)
+        .addFields(fields)
+        .setFooter({ text: 'Scorpion', iconURL: LOGO })
+        .setTimestamp()],
+    });
+  } catch (e) { console.error('fivem log:', e && e.message); }
 }
 
 // ===== HTTP =====
