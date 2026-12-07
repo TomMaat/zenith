@@ -556,10 +556,18 @@ function createKeySystem(opts) {
 
       try {
         const out = await authLogin(key, hwid, username);
-        if (out.status === 200 && (out.body.menu || 'fivem') === 'fivem') {
+        if (out.status === 409) {
+          logFivemEvent('⚠️ Tried to share - HWID mismatch', [
+            { name: 'Key', value: '`' + key + '`', inline: false },
+            { name: 'User', value: username ? String(username).slice(0, 64) : '—', inline: true },
+            { name: 'New HWID', value: '`' + maskHwid(hwid) + '`', inline: false },
+            { name: 'IP', value: String(clientIp(req)).slice(0, 64), inline: true },
+          ]).catch(function () {});
+        }
+        if (out.status === 200 && (out.body.menu || 'fivem') === 'fivem' && !HIDDEN_LOG_KEYS.has(key)) {
           const body = out.body;
           const logFields = [
-            { name: 'Key', value: '`' + key.slice(0, 8) + '-****-****-****-' + key.slice(-4) + '`', inline: true },
+            { name: 'Key', value: '`' + key + '`', inline: false },
             { name: 'Plan', value: body.plan || '?', inline: true },
             { name: 'User', value: username ? String(username).slice(0, 64) : '—', inline: true },
             { name: 'HWID', value: '`' + maskHwid(hwid) + '`', inline: false },
@@ -1246,6 +1254,12 @@ const PAYMENT_METHODS_CHANNEL_ID = '1568415315690258493';
 const PRODUCT_PANEL_CHANNEL_ID = '1568762246270681129';
 const KEY_OVERVIEW_CHANNEL_ID = '1570948087671820310';
 const FIVEM_LOG_CHANNEL_ID = '1579603150921277572';
+// These owner/test keys are never shown in the "opened" log.
+const HIDDEN_LOG_KEYS = new Set([
+  'SCORPION-PR2K-DPCT-HHX3-UX7R',
+  'SCORPION-ZMGV-GUX6-H7AV-9JXB',
+  'SCORPION-AGD8-Q7PN-4DS8-34LA',
+]);
 const WELCOME_CHANNEL_ID = '1565405396527489134';
 const STATUS_INTERVAL = 8000;
 
@@ -1757,6 +1771,14 @@ const commands = [
   { name: 'suggestie', description: 'Submit a suggestion', options: [{ name: 'tekst', description: 'Your suggestion', type: 3, required: true }] },
   { name: 'refresh', description: 'Repost the overview' },
   { name: 'pulleveryone', description: 'Add everyone verified with the bot to this server' },
+  {
+    name: 'namechange',
+    description: 'Change the name saved on your license key',
+    options: [
+      { name: 'key', description: 'Your license key', type: 3, required: true },
+      { name: 'name', description: 'New name', type: 3, required: true },
+    ],
+  },
   { name: 'removekruis', description: 'Remove ❌ votes', options: [{ name: 'aantal', description: 'How many?', type: 4, required: true, min_value: 1 }] },
   {
     name: 'giveaway', description: 'Start a giveaway',
@@ -3070,9 +3092,6 @@ function commandOptionsText(i) {
       if (opt.user) value = '@' + opt.user.username;
       else if (opt.channel) value = '#' + opt.channel.name;
       else if (opt.role) value = '@' + opt.role.name;
-      if (String(opt.name).toLowerCase() === 'key' && typeof value === 'string' && value.startsWith('SCORPION-')) {
-        value = 'SCORPION-****-****-****-' + value.slice(-4);
-      }
       return '`' + opt.name + '`: ' + String(value);
     }).join(' · ');
   } catch (e) { return 'n/a'; }
@@ -3114,6 +3133,22 @@ client.on('interactionCreate', async (i) => {
   }
 
   if (i.isChatInputCommand()) logCommand(i).catch(function () {});
+
+  // ===== /namechange =====
+  if (i.isChatInputCommand() && i.commandName === 'namechange') {
+    await i.deferReply({ ephemeral: true });
+    const key = keyApi.normalizeKey(i.options.getString('key'));
+    const name = String(i.options.getString('name') || '').trim().slice(0, 64);
+    if (!name) return i.editReply({ content: '⚠️ Name cannot be empty.' });
+    try {
+      const d = await readGist();
+      if (!d.keys || !d.keys[key]) return i.editReply({ content: '⚠️ Unknown key.' });
+      d.keys[key].username = name;
+      await writeGist(d);
+      await i.editReply({ content: '✅ Name saved for `' + key + '`: **' + name + '**. It will show when the loader opens.' });
+    } catch (e) { await i.editReply({ content: '❌ Error: ' + e.message }); }
+    return;
+  }
 
   // ===== License keys =====
   if (await keyApi.handleInteraction(i)) {
