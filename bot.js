@@ -47,11 +47,6 @@ const KEY_ADMIN_IDS = new Set([
   '1567885438247641110',
 ]);
 
-// Alleen /luxisgen (en beheer van LUXIS-keys) voor dit account.
-const LUXIS_ADMIN_ID = '1462997840803532901';
-// Alleen /hxgen (en beheer van HX-keys) voor dit account.
-const HX_ADMIN_ID = '759935983264464966';
-
 // /newloader posts here. The download site itself is announced in the other one.
 const LOADER_ANNOUNCE_CHANNEL_ID = '1568762187785314504';
 const SITE_INFO_CHANNEL_ID = '1568756502808756375';
@@ -1125,34 +1120,10 @@ function createKeySystem(opts) {
     const known = ['fivemgen', 'rrgen', 'retracgen', 'cs2gen', 'luxisgen', 'hxgen', 'premgen', 'robloxgen', 'keyinfo', 'keyreset', 'keyrevoke', 'keylist', 'pause', 'extend', 'shorten', 'newloader'];
     if (known.indexOf(name) === -1) return false;
 
-    // Full admins can manage everything. Product admins are scoped to their own menu.
-    const fullAdmin = KEY_ADMIN_IDS.has(i.user.id);
-    const scope = fullAdmin ? null
-      : i.user.id === LUXIS_ADMIN_ID ? 'luxis'
-      : i.user.id === HX_ADMIN_ID ? 'hx'
-      : false;
-    if (scope === false) {
+    // Only the two owner IDs may use any key command.
+    if (!KEY_ADMIN_IDS.has(i.user.id)) {
       await i.reply({ content: '❌ You are not allowed to use this command.', ephemeral: true });
       return true;
-    }
-
-    if ((scope && name === 'luxisgen' && scope !== 'luxis') ||
-        (scope && name === 'hxgen' && scope !== 'hx') ||
-        (scope && name === 'newloader') ||
-        (scope && name === 'premgen') ||
-        (scope && name === 'robloxgen')) {
-      await i.reply({ content: '❌ This command is not available for your product.', ephemeral: true });
-      return true;
-    }
-
-    // A scoped admin may only touch a key that belongs to their own menu.
-    if (scope && ['keyinfo', 'keyreset', 'keyrevoke', 'pause', 'extend', 'shorten'].indexOf(name) !== -1) {
-      const targetKey = normalizeKey(i.options.getString('key'));
-      const targetRec = ((await readGist()).keys || {})[targetKey];
-      if (!targetRec || keyMenuOf(targetRec) !== scope) {
-        await i.reply({ content: '❌ You can only manage ' + MENUS[scope].name + ' keys.', ephemeral: true });
-        return true;
-      }
     }
 
     try {
@@ -1167,7 +1138,7 @@ function createKeySystem(opts) {
       else if (name === 'keyinfo') await cmdKeyinfo(i);
       else if (name === 'keyreset') await cmdKeyreset(i);
       else if (name === 'keyrevoke') await cmdKeyrevoke(i);
-      else if (name === 'keylist') await cmdKeylist(i, scope);
+      else if (name === 'keylist') await cmdKeylist(i);
       else if (name === 'pause') await cmdPause(i);
       else if (name === 'extend') await changeKeyTime(i, 1);
       else if (name === 'shorten') await changeKeyTime(i, -1);
@@ -1751,6 +1722,7 @@ const commands = [
   },
   { name: 'suggestie', description: 'Submit a suggestion', options: [{ name: 'tekst', description: 'Your suggestion', type: 3, required: true }] },
   { name: 'refresh', description: 'Repost the overview' },
+  { name: 'pulleveryone', description: 'Add everyone verified with the bot to this server' },
   { name: 'removekruis', description: 'Remove ❌ votes', options: [{ name: 'aantal', description: 'How many?', type: 4, required: true, min_value: 1 }] },
   {
     name: 'giveaway', description: 'Start a giveaway',
@@ -1814,7 +1786,7 @@ const rest = new REST({ version: '10' }).setToken(TOKEN);
     if (byName.luxisgen) {
       permissions.push({
         id: byName.luxisgen,
-        permissions: owners.concat(LUXIS_ADMIN_ID).map(function (uid) {
+        permissions: owners.map(function (uid) {
           return { id: uid, type: 1, permission: true };
         }),
       });
@@ -1822,7 +1794,7 @@ const rest = new REST({ version: '10' }).setToken(TOKEN);
     if (byName.hxgen) {
       permissions.push({
         id: byName.hxgen,
-        permissions: owners.concat(HX_ADMIN_ID).map(function (uid) {
+        permissions: owners.map(function (uid) {
           return { id: uid, type: 1, permission: true };
         }),
       });
@@ -3276,6 +3248,80 @@ client.on('interactionCreate', async (i) => {
       await restartOverview();
       await i.editReply({ content: `Overview refreshed in <#${PURCHASE_LOG_CHANNEL_ID}>.` });
     } catch (e) { await i.editReply({ content: `Error: ${e.message}` }); }
+    return;
+  }
+
+  // ===== /pulleveryone =====
+  // Adds everyone who authorized with the bot (guilds.join token) to this server.
+  if (i.isChatInputCommand() && i.commandName === 'pulleveryone') {
+    if (!KEY_ADMIN_IDS.has(i.user.id)) return i.reply({ content: 'Owners only.', ephemeral: true });
+    await i.deferReply({ ephemeral: true });
+
+    const targetGuild = i.guild;
+    await targetGuild.members.fetch().catch(function () {});
+    const data = await readGist().catch(function () { return null; });
+    const tokens = (data && data.joinTokens) || {};
+    const ids = Object.keys(tokens);
+    if (!ids.length) return i.editReply({ content: '⚠️ No stored authorizations. Have people verify on the site first.' });
+
+    let added = 0, already = 0, failed = 0;
+    const failedIds = [];
+    for (const uid of ids) {
+      if (targetGuild.members.cache.has(uid)) { already++; continue; }
+      const rec = tokens[uid] || {};
+      let access = rec.access;
+      if (rec.refresh) {
+        try {
+          const fresh = await discordFetch('/oauth2/token', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: new URLSearchParams({
+              client_id: CLIENT_ID,
+              client_secret: CLIENT_SECRET,
+              grant_type: 'refresh_token',
+              refresh_token: rec.refresh,
+            }).toString(),
+          });
+          access = fresh.access_token;
+          if (fresh.refresh_token && fresh.refresh_token !== rec.refresh) {
+            const d = await readGist();
+            d.joinTokens[uid] = { refresh: fresh.refresh_token, access: fresh.access_token, saved: Date.now() };
+            await writeGist(d);
+          }
+        } catch (e) { access = null; }
+      }
+      if (!access) { failed++; failedIds.push(uid); continue; }
+      try {
+        await discordFetch('/guilds/' + targetGuild.id + '/members/' + uid, {
+          method: 'PUT',
+          headers: { Authorization: 'Bot ' + TOKEN, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ access_token: access }),
+        });
+        added++;
+      } catch (e) { failed++; failedIds.push(uid); }
+      if ((added + already + failed) % 5 === 0) await new Promise(function (r) { setTimeout(r, 700); });
+    }
+
+    // People whose token expired get a nudge with an invite + re-authorize link.
+    if (failedIds.length) {
+      const invite = await i.channel.createInvite({ maxAge: 0, maxUses: 0, temporary: false }).catch(function () { return null; });
+      const authLink = PUBLIC_URL ? PUBLIC_URL + '/oauth/start?flow=verify' : '';
+      for (const uid of failedIds) {
+        try {
+          const user = await client.users.fetch(uid);
+          const lines = ['You were invited to **' + targetGuild.name + '**.'];
+          if (invite) lines.push('[Join the server](' + invite.url + ')');
+          if (authLink) lines.push('[Authorize so I can add you next time](' + authLink + ')');
+          await user.send({ content: lines.join('\n') });
+        } catch (e) {}
+      }
+    }
+
+    await i.editReply({
+      content: '✅ Added **' + added + '** to **' + targetGuild.name + '**. ' +
+        (already ? already + ' already there. ' : '') +
+        (failed ? failed + ' failed — they got an invite/re-authorize DM.' : ''),
+    });
     return;
   }
 
