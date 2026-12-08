@@ -1128,8 +1128,11 @@ function createKeySystem(opts) {
     const known = ['fivemgen', 'rrgen', 'retracgen', 'cs2gen', 'premgen', 'robloxgen', 'spoofergen', 'keyinfo', 'keyreset', 'keyrevoke', 'keylist', 'pause', 'extend', 'shorten', 'newloader'];
     if (known.indexOf(name) === -1) return false;
 
-    // Only the two owner IDs may use any key command.
-    if (!KEY_ADMIN_IDS.has(i.user.id)) {
+    // Owners may use everything. The spoofer support role may only use /keyinfo and /keyreset.
+    const fullAdmin = KEY_ADMIN_IDS.has(i.user.id);
+    const limitedRole = i.member && i.member.roles.cache.has(SPOOFER_SUPPORT_ROLE_ID);
+    const allowedLimited = limitedRole && (name === 'keyinfo' || name === 'keyreset');
+    if (!fullAdmin && !allowedLimited) {
       await i.reply({ content: '❌ You are not allowed to use this command.', ephemeral: true });
       return true;
     }
@@ -1225,8 +1228,10 @@ const PRICING_CHANNEL_ID = '1568415867677712576';
 const RR_PRICING_CHANNEL_ID = '1572242911733612624';
 const RETRAC_PRICING_CHANNEL_ID = '1573100869396992060';
 const CS2_PRICING_CHANNEL_ID = '1573858623191388170';
+const SPOOFER_PRICING_CHANNEL_ID = '1574447228846870629';
 const TICKET_PANEL_CHANNEL_ID = '1564415332737884233';
 const TICKET_SUPPORT_ROLE_ID = '1564415128659824731';
+const SPOOFER_SUPPORT_ROLE_ID = '1564419989002256516';
 const TICKET_TAG_ROLE_ID = '1564638227204149258';
 const TICKET_TRANSCRIPT_CHANNEL_ID = '1568756706371051531';
 const LEGIT_CHANNEL_ID = '1568417066732490802';
@@ -1892,6 +1897,7 @@ async function readGist() {
     rrPricingMessageId: parsed.rrPricingMessageId || null,
     retracPricingMessageId: parsed.retracPricingMessageId || null,
     cs2PricingMessageId: parsed.cs2PricingMessageId || null,
+    spooferPricingMessageId: parsed.spooferPricingMessageId || null,
     keyOverviewMessageId: parsed.keyOverviewMessageId || null,
     keyOverviewMessageIds: parsed.keyOverviewMessageIds || {},
     keys: parsed.keys || {},
@@ -2985,6 +2991,38 @@ async function setupCS2PriceList() {
     d.cs2PricingMessageId = newMsg.id;
     await writeGist(d);
   } catch (e) { console.error('setupCS2PriceList:', e.message); }
+}
+
+// ===== Scorpion Spoofer pricing =====
+async function setupSpooferPriceList() {
+  try {
+    const channel = await client.channels.fetch(SPOOFER_PRICING_CHANNEL_ID).catch(() => null);
+    if (!channel) return;
+
+    const embed = new EmbedBuilder()
+      .setTitle('Scorpion Spoofer')
+      .setColor(COLOR_LIGHT_BLUE)
+      .setThumbnail(LOGO)
+      .setDescription('> perm spoofer spoof on every game like fortnite, robrun etc!')
+      .addFields(
+        { name: '💰 Pricing', value: '```\n1 Month   →  €10.00\nLifetime  →  €20.-\n```', inline: false }
+      )
+      .setFooter({ text: 'Scorpion', iconURL: LOGO });
+
+    const messageId = (await readGist()).spooferPricingMessageId;
+    if (messageId) {
+      const msg = await channel.messages.fetch(messageId).catch(() => null);
+      if (msg && msg.author.id === client.user.id) {
+        await msg.edit({ embeds: [embed] });
+        return;
+      }
+    }
+    await clearBotMessages(channel);
+    const newMsg = await channel.send({ embeds: [embed] });
+    const d = await readGist();
+    d.spooferPricingMessageId = newMsg.id;
+    await writeGist(d);
+  } catch (e) { console.error('setupSpooferPriceList:', e.message); }
 }
 
 // ===== Ticket panel =====
@@ -4327,6 +4365,7 @@ client.once('ready', async () => {
   await setupRRPriceList();
   await setupRetracPriceList();
   await setupCS2PriceList();
+  await setupSpooferPriceList();
   await setupTicketPanel();
   await setupLegitPoll();
   await setupProductPanel();
