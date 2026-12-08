@@ -58,7 +58,7 @@ const OWNER_NAME = process.env.OWNER_NAME || 'Tom';
 
 const KEY_PREFIX = 'SCORPION';
 const KEY_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const KEY_PATTERN = /^(SCORPION|LUXIS|HX)-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/;
+const KEY_PATTERN = /^SCORPION-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/;
 
 // Plan -> duration. null = lifetime.
 const PLAN_MS = {
@@ -99,13 +99,11 @@ const MENUS = {
             plans: ['1 month', 'lifetime'], choices: RR_PLAN_CHOICES },
   cs2:    { slug: 'cs2',    name: 'CS2',    title: 'CS2 Keys',    command: 'cs2gen',
             plans: ['1 month', 'lifetime'], choices: RR_PLAN_CHOICES },
-  luxis:  { slug: 'luxis', name: 'Lunix Rob Run', title: 'Lunix Rob Run Keys', command: 'luxisgen', prefix: 'LUXIS',
-             plans: ['1 month', 'lifetime'], choices: RR_PLAN_CHOICES },
-  hx:     { slug: 'hx',    name: 'HX Rob Run', title: 'HX Rob Run Keys', command: 'hxgen', prefix: 'HX',
-             plans: ['1 month', 'lifetime'], choices: RR_PLAN_CHOICES },
   prem:   { slug: 'prem',  name: 'Rob Run Premium External', title: 'Rob Run Premium External Keys', command: 'premgen',
              plans: ['1 month', 'lifetime'], choices: RR_PLAN_CHOICES },
   roblox: { slug: 'roblox', name: 'Roblox', title: 'Roblox Keys', command: 'robloxgen',
+             plans: ['1 month', 'lifetime'], choices: RR_PLAN_CHOICES },
+  spoofer: { slug: 'spoofer', name: 'Neptune Spoofer', title: 'Neptune Spoofer Keys', command: 'spoofergen',
              plans: ['1 month', 'lifetime'], choices: RR_PLAN_CHOICES },
 };
 
@@ -133,13 +131,8 @@ function isCs2Product(name) {
   return n === 'cs2' || n === 'counterstrike2' || n === 'counterstrike';
 }
 
-function isLunixProduct(name) {
-  const n = String(name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-  return n === 'luxis' || n === 'lunix' || n === 'lunixrobrun';
-}
-
 function hasLimitedPlans(name) {
-  return isRobRunProduct(name) || isRetracProduct(name) || isCs2Product(name) || isLunixProduct(name);
+  return isRobRunProduct(name) || isRetracProduct(name) || isCs2Product(name);
 }
 
 const KEY_EMBED_COLOR = 0x2b2b2b;
@@ -164,7 +157,7 @@ function normalizeKey(input) {
   const cleaned = String(input).trim().toUpperCase().replace(/\s+/g, '');
   if (KEY_PATTERN.test(cleaned)) return cleaned;
   const bare = cleaned.replace(/-/g, '');
-  const match = bare.match(/^(SCORPION|LUXIS|HX)([A-Z0-9]{16})$/);
+  const match = bare.match(/^SCORPION([A-Z0-9]{16})$/);
   if (match) {
     const rest = match[2];
     return match[1] + '-' + rest.slice(0, 4) + '-' + rest.slice(4, 8) + '-' +
@@ -747,24 +740,6 @@ function createKeySystem(opts) {
       ],
     },
     {
-      name: 'luxisgen',
-      description: 'Generate Lunix Rob Run license keys',
-      options: [
-        { name: 'plan', description: 'Plan for the keys', type: 3, required: true, choices: RR_PLAN_CHOICES },
-        { name: 'amount', description: 'How many keys (1-25)', type: 4, required: false, min_value: 1, max_value: 25 },
-        { name: 'note', description: 'Optional note', type: 3, required: false },
-      ],
-    },
-    {
-      name: 'hxgen',
-      description: 'Generate HX Rob Run license keys',
-      options: [
-        { name: 'plan', description: 'Plan for the keys', type: 3, required: true, choices: RR_PLAN_CHOICES },
-        { name: 'amount', description: 'How many keys (1-25)', type: 4, required: false, min_value: 1, max_value: 25 },
-        { name: 'note', description: 'Optional note', type: 3, required: false },
-      ],
-    },
-    {
       name: 'premgen',
       description: 'Generate Rob Run Premium External license keys',
       options: [
@@ -776,6 +751,15 @@ function createKeySystem(opts) {
     {
       name: 'robloxgen',
       description: 'Generate Roblox license keys',
+      options: [
+        { name: 'plan', description: 'Plan for the keys', type: 3, required: true, choices: RR_PLAN_CHOICES },
+        { name: 'amount', description: 'How many keys (1-25)', type: 4, required: false, min_value: 1, max_value: 25 },
+        { name: 'note', description: 'Optional note', type: 3, required: false },
+      ],
+    },
+    {
+      name: 'spoofergen',
+      description: 'Generate Neptune Spoofer license keys',
       options: [
         { name: 'plan', description: 'Plan for the keys', type: 3, required: true, choices: RR_PLAN_CHOICES },
         { name: 'amount', description: 'How many keys (1-25)', type: 4, required: false, min_value: 1, max_value: 25 },
@@ -1141,7 +1125,7 @@ function createKeySystem(opts) {
     if (!i.isChatInputCommand()) return false;
 
     const name = i.commandName;
-    const known = ['fivemgen', 'rrgen', 'retracgen', 'cs2gen', 'luxisgen', 'hxgen', 'premgen', 'robloxgen', 'keyinfo', 'keyreset', 'keyrevoke', 'keylist', 'pause', 'extend', 'shorten', 'newloader'];
+    const known = ['fivemgen', 'rrgen', 'retracgen', 'cs2gen', 'premgen', 'robloxgen', 'spoofergen', 'keyinfo', 'keyreset', 'keyrevoke', 'keylist', 'pause', 'extend', 'shorten', 'newloader'];
     if (known.indexOf(name) === -1) return false;
 
     // Only the two owner IDs may use any key command.
@@ -1155,10 +1139,9 @@ function createKeySystem(opts) {
       else if (name === 'rrgen') await cmdGen(i, 'rr');
       else if (name === 'retracgen') await cmdGen(i, 'retrac');
       else if (name === 'cs2gen') await cmdGen(i, 'cs2');
-      else if (name === 'luxisgen') await cmdGen(i, 'luxis');
-      else if (name === 'hxgen') await cmdGen(i, 'hx');
       else if (name === 'premgen') await cmdGen(i, 'prem');
       else if (name === 'robloxgen') await cmdGen(i, 'roblox');
+      else if (name === 'spoofergen') await cmdGen(i, 'spoofer');
       else if (name === 'keyinfo') await cmdKeyinfo(i);
       else if (name === 'keyreset') await cmdKeyreset(i);
       else if (name === 'keyrevoke') await cmdKeyrevoke(i);
@@ -1833,28 +1816,12 @@ const rest = new REST({ version: '10' }).setToken(TOKEN);
     await rest.put(Routes.applicationCommands(CLIENT_ID), { body: [] });
     const registered = await rest.put(Routes.applicationGuildCommands(CLIENT_ID, GUILD_ID), { body: commands });
 
-    // /luxisgen en /hxgen zijn alleen zichtbaar voor de owners en de product-admin.
+    // Gen-commands zijn alleen zichtbaar voor de owners.
     // De antwoorden blijven ephemeral (alleen zichtbaar voor de uitvoerder).
     const byName = {};
     for (const c of registered || []) if (c && c.name) byName[c.name] = c.id;
     const owners = Array.from(KEY_ADMIN_IDS);
     const permissions = [];
-    if (byName.luxisgen) {
-      permissions.push({
-        id: byName.luxisgen,
-        permissions: owners.map(function (uid) {
-          return { id: uid, type: 1, permission: true };
-        }),
-      });
-    }
-    if (byName.hxgen) {
-      permissions.push({
-        id: byName.hxgen,
-        permissions: owners.map(function (uid) {
-          return { id: uid, type: 1, permission: true };
-        }),
-      });
-    }
     if (byName.premgen) {
       permissions.push({
         id: byName.premgen,
@@ -1866,6 +1833,14 @@ const rest = new REST({ version: '10' }).setToken(TOKEN);
     if (byName.robloxgen) {
       permissions.push({
         id: byName.robloxgen,
+        permissions: owners.map(function (uid) {
+          return { id: uid, type: 1, permission: true };
+        }),
+      });
+    }
+    if (byName.spoofergen) {
+      permissions.push({
+        id: byName.spoofergen,
         permissions: owners.map(function (uid) {
           return { id: uid, type: 1, permission: true };
         }),
@@ -1931,6 +1906,53 @@ async function writeGist(data) {
     body: JSON.stringify({ files: { 'zenith.json': { content: JSON.stringify(data, null, 2) } } }),
   });
   if (!res.ok) throw new Error(`Gist write failed: ${res.status}`);
+}
+
+// One-time cleanup: remove Lunix Rob Run and HX Rob Run from keys/overviews/purchases.
+async function purgeLunixHx() {
+  try {
+    const d = await readGist();
+    let changed = false;
+
+    for (const [key, rec] of Object.entries(d.keys || {})) {
+      const menu = rec && rec.menu;
+      if (menu === 'luxis' || menu === 'hx' || String(key).startsWith('LUXIS-') || String(key).startsWith('HX-')) {
+        delete d.keys[key];
+        changed = true;
+      }
+    }
+
+    const ids = d.keyOverviewMessageIds || {};
+    for (const slug of ['luxis', 'hx']) {
+      if (ids[slug]) {
+        const channel = await client.channels.fetch(KEY_OVERVIEW_CHANNEL_ID).catch(function () { return null; });
+        if (channel) {
+          const msg = await channel.messages.fetch(ids[slug]).catch(function () { return null; });
+          if (msg && msg.author.id === client.user.id) await msg.delete().catch(function () {});
+        }
+        delete ids[slug];
+        changed = true;
+      }
+    }
+
+    const beforePurchases = (d.purchases || []).length;
+    d.purchases = (d.purchases || []).filter(function (p) {
+      const name = String(p.productName || '').toLowerCase();
+      return name.indexOf('lunix') === -1 && name.indexOf('luxis') === -1 && name !== 'hx rob run';
+    });
+    if (d.purchases.length !== beforePurchases) changed = true;
+
+    for (const name of Object.keys(d.products || {})) {
+      const lower = String(name).toLowerCase();
+      if (lower.indexOf('lunix') !== -1 || lower.indexOf('luxis') !== -1 || lower === 'hx rob run') {
+        delete d.products[name];
+        changed = true;
+      }
+    }
+
+    if (changed) await writeGist(d);
+    console.log('Removed Lunix/HX data from gist.');
+  } catch (e) { console.error('purgeLunixHx:', e.message); }
 }
 
 // Review teller
@@ -3153,7 +3175,7 @@ client.on('interactionCreate', async (i) => {
   // ===== License keys =====
   if (await keyApi.handleInteraction(i)) {
     // Refresh the key overview right away after an admin key command.
-    if (['fivemgen', 'rrgen', 'retracgen', 'cs2gen', 'luxisgen', 'hxgen', 'premgen', 'robloxgen', 'keyreset', 'keyrevoke', 'pause', 'extend', 'shorten'].indexOf(i.commandName) !== -1) {
+    if (['fivemgen', 'rrgen', 'retracgen', 'cs2gen', 'premgen', 'robloxgen', 'spoofergen', 'keyreset', 'keyrevoke', 'pause', 'extend', 'shorten'].indexOf(i.commandName) !== -1) {
       updateKeyOverview().catch(() => {});
     }
     return;
@@ -4291,6 +4313,8 @@ client.once('ready', async () => {
       }
     }
   } catch (e) { console.error('ticket tag role:', e.message); }
+
+  await purgeLunixHx();
 
   await updateOverview();
   startOverviewInterval();
