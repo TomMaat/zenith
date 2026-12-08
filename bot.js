@@ -103,7 +103,7 @@ const MENUS = {
              plans: ['1 month', 'lifetime'], choices: RR_PLAN_CHOICES },
   roblox: { slug: 'roblox', name: 'Roblox', title: 'Roblox Keys', command: 'robloxgen',
              plans: ['1 month', 'lifetime'], choices: RR_PLAN_CHOICES },
-  spoofer: { slug: 'spoofer', name: 'Neptune Spoofer', title: 'Neptune Spoofer Keys', command: 'spoofergen',
+  spoofer: { slug: 'spoofer', name: 'Scorpion Spoofer', title: 'Scorpion Spoofer Keys', command: 'spoofergen',
              plans: ['1 month', 'lifetime'], choices: RR_PLAN_CHOICES },
 };
 
@@ -759,7 +759,7 @@ function createKeySystem(opts) {
     },
     {
       name: 'spoofergen',
-      description: 'Generate Neptune Spoofer license keys',
+      description: 'Generate Scorpion Spoofer license keys',
       options: [
         { name: 'plan', description: 'Plan for the keys', type: 3, required: true, choices: RR_PLAN_CHOICES },
         { name: 'amount', description: 'How many keys (1-25)', type: 4, required: false, min_value: 1, max_value: 25 },
