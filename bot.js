@@ -1669,6 +1669,18 @@ async function logFivemEvent(title, fields) {
 // ===== HTTP =====
 const siteApi = createSiteApi(() => client);
 http.createServer((req, res) => {
+  const path = (req.url || '/').split('?')[0];
+  if (path === '/botstatus') {
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify({
+      ready: Boolean(client.readyAt),
+      tag: client.user ? client.user.tag : null,
+      guilds: client.guilds.cache.size,
+      uptimeSeconds: Math.floor(process.uptime()),
+      tokenSet: Boolean(TOKEN),
+    }));
+    return;
+  }
   if (keyApi.handleHttp(req, res)) return;
   if (siteApi.handleHttp(req, res)) return;
   res.writeHead(200);
@@ -4374,4 +4386,7 @@ client.once('ready', async () => {
   await restoreGiveaways();
 });
 
-client.login(TOKEN);
+client.login(TOKEN).catch(function (e) {
+  console.error('Discord login failed:', e && e.message ? e.message : e);
+  process.exit(1);
+});
