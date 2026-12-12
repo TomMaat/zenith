@@ -1666,6 +1666,8 @@ async function logFivemEvent(title, fields) {
   } catch (e) { console.error('fivem log:', e && e.message); }
 }
 
+let loginState = { status: 'starting', error: null };
+
 // ===== HTTP =====
 const siteApi = createSiteApi(() => client);
 http.createServer((req, res) => {
@@ -1676,6 +1678,7 @@ http.createServer((req, res) => {
       ready: Boolean(client.readyAt),
       tag: client.user ? client.user.tag : null,
       guilds: client.guilds.cache.size,
+      login: loginState,
       uptimeSeconds: Math.floor(process.uptime()),
       tokenSet: Boolean(TOKEN),
     }));
@@ -4386,7 +4389,11 @@ client.once('ready', async () => {
   await restoreGiveaways();
 });
 
-client.login(TOKEN).catch(function (e) {
-  console.error('Discord login failed:', e && e.message ? e.message : e);
-  process.exit(1);
+client.login(TOKEN).then(function () {
+  loginState.status = 'token accepted, waiting for READY';
+}).catch(function (e) {
+  loginState.status = 'failed';
+  loginState.error = e && e.message ? e.message : String(e);
+  console.error('Discord login failed:', loginState.error);
+  setTimeout(function () { process.exit(1); }, 20000);
 });
