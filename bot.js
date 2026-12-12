@@ -1667,6 +1667,13 @@ async function logFivemEvent(title, fields) {
 }
 
 let loginState = { status: 'starting', error: null };
+let gatewayCheck = { status: 'pending' };
+fetch('https://discord.com/api/v10/gateway')
+  .then(function (r) { return r.text().then(function (t) { gatewayCheck = { status: 'ok', http: r.status, body: t.slice(0, 160) }; }); })
+  .catch(function (e) { gatewayCheck = { status: 'error', error: e && e.message ? e.message : String(e) }; });
+setTimeout(function () {
+  if (!client.readyAt && loginState.status === 'starting') loginState.status = 'no READY after 30s';
+}, 30000);
 
 // ===== HTTP =====
 const siteApi = createSiteApi(() => client);
@@ -1679,6 +1686,8 @@ http.createServer((req, res) => {
       tag: client.user ? client.user.tag : null,
       guilds: client.guilds.cache.size,
       login: loginState,
+      gateway: gatewayCheck,
+      tokenLength: TOKEN ? TOKEN.length : 0,
       uptimeSeconds: Math.floor(process.uptime()),
       tokenSet: Boolean(TOKEN),
     }));
