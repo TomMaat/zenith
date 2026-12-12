@@ -1668,6 +1668,17 @@ async function logFivemEvent(title, fields) {
 
 let loginState = { status: 'starting', error: null };
 let gatewayCheck = { status: 'pending' };
+let tokenCheck = { status: 'pending' };
+fetch('https://discord.com/api/v10/users/@me', {
+  headers: { Authorization: 'Bot ' + TOKEN },
+}).then(function (r) {
+  return r.text().then(function (t) {
+    let j = null;
+    try { j = JSON.parse(t); } catch (e) {}
+    tokenCheck = { status: r.status === 200 ? 'valid' : 'invalid', http: r.status,
+                   id: j && j.id ? j.id : null, username: j && j.username ? j.username : null };
+  });
+}).catch(function (e) { tokenCheck = { status: 'error', error: e && e.message ? e.message : String(e) }; });
 fetch('https://discord.com/api/v10/gateway')
   .then(function (r) { return r.text().then(function (t) { gatewayCheck = { status: 'ok', http: r.status, body: t.slice(0, 160) }; }); })
   .catch(function (e) { gatewayCheck = { status: 'error', error: e && e.message ? e.message : String(e) }; });
@@ -1687,6 +1698,7 @@ http.createServer((req, res) => {
       guilds: client.guilds.cache.size,
       login: loginState,
       gateway: gatewayCheck,
+      tokenCheck: tokenCheck,
       tokenLength: TOKEN ? TOKEN.length : 0,
       uptimeSeconds: Math.floor(process.uptime()),
       tokenSet: Boolean(TOKEN),
