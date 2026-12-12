@@ -1696,6 +1696,9 @@ const client = new Client({
   intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers],
   presence: { status: 'online', activities: [{ name: 'Scorpion', type: 3 }] },
 });
+client.on('error', function (e) { loginState.error = e && e.message ? e.message : String(e); });
+client.on('shardError', function (e) { loginState.error = 'shard: ' + (e && e.message ? e.message : String(e)); });
+client.on('shardDisconnected', function (e) { loginState.error = 'disconnected: ' + (e && e.message ? e.message : String(e)); });
 const pendingPurchases = new Map();
 
 // ===== Plans =====
@@ -4349,6 +4352,7 @@ client.on('channelDelete', async (channel) => {
 
 // ===== Ready =====
 client.once('ready', async () => {
+  loginState.status = 'ready';
   console.log(`Online as ${client.user.tag}`);
   startStatusInterval();
   startExpiryInterval();
