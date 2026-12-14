@@ -13,11 +13,16 @@ const CLIENT_ID = process.env.CLIENT_ID;
 const GUILD_ID = process.env.GUILD_ID;
 const GIST_ID = process.env.GIST_ID;
 const GITHUB_TOKEN = process.env.GITHUB_TOKEN;
+// HMAC secret for signing /auth/login replies. Must match kAuthSecret in
+// AntiCrack.hpp. Override it on Render with your own AUTH_SECRET.
 const AUTH_SECRET = process.env.AUTH_SECRET || '76f701f25b2af7801d726c117a0853f944cc0309a5fb40e4';
 const LOGO = 'https://cdn.discordapp.com/attachments/1567554042039771136/1570551432594063360/logo_rifle.png?ex=6af78180&is=6af63000&hm=41f5f60378d370bcbc50b0353922b61884533ba5ff080665c59d814c503b6749&';
 const PORT = process.env.PORT || 3000;
+// Website flow. The static Netlify page never sees the client secret: Discord
+// redirects back to the bot's own HTTP server, which does the token exchange.
 const CLIENT_SECRET = process.env.CLIENT_SECRET || '';
 const PUBLIC_URL = (process.env.BOT_PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || '').replace(/\/$/, '');
+// FILL: set SITE_URL (and SERVER_INVITE_URL) on Render / in the deploy env.
 const SITE_URL = (process.env.SITE_URL || 'https://YOUR-SITE.netlify.app').replace(/\/$/, '');
 const SERVER_INVITE_URL = process.env.SERVER_INVITE_URL || '';
 const VERIFY_LOG_CHANNEL_ID = process.env.VERIFY_LOG_CHANNEL_ID || '1575889219438645479';
@@ -31,17 +36,23 @@ if (missingSetupEnv.length) console.warn('[setup] missing env vars: ' + missingS
 //  Existing keys have no "menu" field and stay FiveM (kept as-is).
 //  API:     POST /auth/login   { "key": "SCORPION-....", "hwid": "<hash>" }
 //           GET  /auth/ping
+//  readGist/writeGist are function declarations, so they are hoisted and can be
+//  used here even though they are defined further down in this file.
 // ============================================================================
 
+// Only these two Discord accounts may use the key commands.
 const KEY_ADMIN_IDS = new Set([
   '1033753872927293520',
   '710623438657683486',
   '1567885438247641110',
 ]);
 
+// /newloader posts here. The download site itself is announced in the other one.
 const LOADER_ANNOUNCE_CHANNEL_ID = '1568762187785314504';
 const SITE_INFO_CHANNEL_ID = '1568756502808756375';
 
+// Owner account allowed to publish a loader build through the website button.
+// Override on Render with OWNER_KEY / OWNER_NAME if the key ever changes.
 const OWNER_KEY = (process.env.OWNER_KEY || 'SCORPION-PR2K-DPCT-HHX3-UX7R').toUpperCase();
 const OWNER_NAME = process.env.OWNER_NAME || 'Tom';
 
@@ -49,6 +60,7 @@ const KEY_PREFIX = 'SCORPION';
 const KEY_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const KEY_PATTERN = /^SCORPION-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/;
 
+// Plan -> duration. null = lifetime.
 const PLAN_MS = {
   '1 week': 7 * 24 * 60 * 60 * 1000,
   '1 month': 30.5 * 24 * 60 * 60 * 1000,
@@ -61,11 +73,13 @@ const PLAN_CHOICES = [
   { name: 'Lifetime', value: 'lifetime' },
 ];
 
+// Rob Run has no weekly plan.
 const RR_PLAN_CHOICES = [
   { name: '1 month', value: '1 month' },
   { name: 'Lifetime', value: 'lifetime' },
 ];
 
+// The downloadable FiveM loader (kept for the site / admin upload).
 const FIVEM = {
   slug: 'fivem',
   name: 'FiveM',
@@ -74,7 +88,8 @@ const FIVEM = {
   file: 'download/Antigravity.exe',
 };
 
-// FiveM V2 is verwijderd.
+// Every menu has its own gen command and its own embed in the key channel.
+// Keys from the old single-menu system have no "menu" field -> FiveM.
 const MENUS = {
   fivem: { slug: 'fivem', name: 'FiveM', title: 'Fivem Keys', command: 'fivemgen',
            plans: ['1 week', '1 month', 'lifetime'], choices: PLAN_CHOICES },
@@ -90,6 +105,8 @@ const MENUS = {
              plans: ['1 month', 'lifetime'], choices: RR_PLAN_CHOICES },
   spoofer: { slug: 'spoofer', name: 'Scorpion Spoofer', title: 'Scorpion Spoofer Keys', command: 'spoofergen',
              plans: ['1 month', 'lifetime'], choices: RR_PLAN_CHOICES },
+  fivemv2: { slug: 'fivemv2', name: 'FiveM V2', title: 'FiveM V2 Keys', command: 'fivemv2gen',
+             plans: ['1 week', '1 month', 'lifetime'], choices: PLAN_CHOICES },
 };
 
 function isKnownPlan(plan) {
@@ -229,6 +246,7 @@ function readJsonBody(req, limit) {
   });
 }
 
+// Raw (binary) body reader for the owner loader upload.
 function readRawBody(req, limit) {
   limit = limit || 64 * 1024 * 1024;
   return new Promise(function (resolve, reject) {
@@ -244,6 +262,8 @@ function readRawBody(req, limit) {
   });
 }
 
+// Newest loader published through the site button. In-memory only: a Render
+// restart clears it and the Netlify copy (download/Antigravity.exe) is used.
 const publishedSlot = {
   buffer: null,
   version: null,
@@ -290,6 +310,7 @@ function createKeySystem(opts) {
   const readGist = opts.readGist;
   const writeGist = opts.writeGist;
 
+  // HMAC of "key|hwid|expiresAt" so the client can reject fake servers.
   function signAuth(key, hwid, expiresAt) {
     const token = (expiresAt === null || expiresAt === undefined) ? 'null' : String(expiresAt);
     return crypto.createHmac('sha256', AUTH_SECRET)
@@ -297,6 +318,7 @@ function createKeySystem(opts) {
       .digest('hex');
   }
 
+  // HMAC for the website check (no HWID, read-only).
   function signWeb(key, expiresAt) {
     const token = (expiresAt === null || expiresAt === undefined) ? 'null' : String(expiresAt);
     return crypto.createHmac('sha256', AUTH_SECRET)
@@ -304,6 +326,8 @@ function createKeySystem(opts) {
       .digest('hex');
   }
 
+  // Serialize every read-modify-write of the gist so concurrent logins and
+  // admin commands cannot clobber each other.
   let lock = Promise.resolve();
 
   function mutate(mutator) {
@@ -318,6 +342,8 @@ function createKeySystem(opts) {
     lock = task.then(function () {}, function () {});
     return task;
   }
+
+  // ---- auth ----------------------------------------------------------------
 
   function authLogin(key, hwid, username) {
     return mutate(function (keys) {
@@ -356,6 +382,7 @@ function createKeySystem(opts) {
         dirty = true;
       }
 
+      // Keep the display name the user typed in the loader (shown in /keyinfo).
       if (username && rec.username !== username) {
         rec.username = username;
         dirty = true;
@@ -381,7 +408,11 @@ function createKeySystem(opts) {
     });
   }
 
+  // Read-only check used by the website. Does NOT bind a HWID and does NOT
+  // touch the gist, so a web login can never block the real loader login.
   function authCheck(key, username) {
+    // The owner key always signs in on the site; it is what unlocks the
+    // "Manage build" panel. It does not need a gist record for the web check.
     if (key === OWNER_KEY) {
       return Promise.resolve({
         status: 200,
@@ -411,6 +442,7 @@ function createKeySystem(opts) {
       const expiresAt = (rec.expiresAt === undefined) ? null : rec.expiresAt;
       const boundName = rec.username || null;
 
+      // The name typed on the website must match the account bound to the key.
       if (boundName && username && boundName.toLowerCase() !== username.toLowerCase()) {
         return { result: { status: 403, body: { ok: false, error: 'name_mismatch' } }, dirty: false };
       }
@@ -433,7 +465,10 @@ function createKeySystem(opts) {
     });
   }
 
+  // ---- http ----------------------------------------------------------------
+
   async function handleAuthRequest(req, res, url) {
+    // CORS preflight from the Netlify site.
     if (req.method === 'OPTIONS') {
       res.writeHead(204, {
         'Access-Control-Allow-Origin': '*',
@@ -451,6 +486,7 @@ function createKeySystem(opts) {
       return;
     }
 
+    // Website login: name + key, read-only (never binds a HWID).
     if (req.method === 'POST' && url === '/auth/check') {
       if (isRateLimited(clientIp(req))) {
         sendJson(res, 429, { ok: false, error: 'rate_limited' });
@@ -542,6 +578,7 @@ function createKeySystem(opts) {
       return;
     }
 
+    // Owner-only: publish a new FiveM loader build from the site button.
     if (req.method === 'POST' && url === '/admin/upload') {
       const key = normalizeKey(req.headers['x-owner-key'] || '');
       const name = String(req.headers['x-owner-name'] || '').trim();
@@ -589,6 +626,7 @@ function createKeySystem(opts) {
       return;
     }
 
+    // Single FiveM catalog (kept for older site links).
     if (req.method === 'GET' && url === '/catalog.json') {
       sendJson(res, 200, {
         ok: true,
@@ -612,6 +650,7 @@ function createKeySystem(opts) {
       return;
     }
 
+    // Metadata for the build published through the button.
     if (req.method === 'GET' && url === '/latest.json') {
       if (!publishedSlot.buffer) {
         sendJson(res, 404, { ok: false, error: 'no_build' });
@@ -629,6 +668,7 @@ function createKeySystem(opts) {
       return;
     }
 
+    // The uploaded FiveM loader itself.
     if (req.method === 'GET' && (url === '/download/latest' || url === '/download/fivem')) {
       if (!publishedSlot.buffer) {
         sendJson(res, 404, { ok: false, error: 'no_build' });
@@ -648,6 +688,7 @@ function createKeySystem(opts) {
     sendJson(res, 404, { ok: false, error: 'not_found' });
   }
 
+  // Synchronous router: returns true when the request belongs to the auth API.
   function handleHttp(req, res) {
     const url = (req.url || '/').split('?')[0];
     const isAuth = url === '/auth/login' || url === '/auth' || url === '/auth/check' ||
@@ -660,6 +701,8 @@ function createKeySystem(opts) {
     });
     return true;
   }
+
+  // ---- admin commands -----------------------------------------------------
 
   const commands = [
     {
@@ -721,6 +764,15 @@ function createKeySystem(opts) {
       description: 'Generate Scorpion Spoofer license keys',
       options: [
         { name: 'plan', description: 'Plan for the keys', type: 3, required: true, choices: RR_PLAN_CHOICES },
+        { name: 'amount', description: 'How many keys (1-25)', type: 4, required: false, min_value: 1, max_value: 25 },
+        { name: 'note', description: 'Optional note', type: 3, required: false },
+      ],
+    },
+    {
+      name: 'fivemv2gen',
+      description: 'Generate FiveM V2 license keys',
+      options: [
+        { name: 'plan', description: 'Plan for the keys', type: 3, required: true, choices: PLAN_CHOICES },
         { name: 'amount', description: 'How many keys (1-25)', type: 4, required: false, min_value: 1, max_value: 25 },
         { name: 'note', description: 'Optional note', type: 3, required: false },
       ],
@@ -870,6 +922,7 @@ function createKeySystem(opts) {
       content: '✅ HWID unbound for `' + key + '`. The next login binds the new PC. Expiry is unchanged.',
     });
 
+    // Wordt /keyreset in een HWID-reset ticket gebruikt? Markeer het verzoek als afgehandeld.
     try {
       const tickets = await getTickets();
       const ticket = tickets[i.channelId];
@@ -955,6 +1008,7 @@ function createKeySystem(opts) {
         return { result: { paused: true, rec: rec }, dirty: true };
       }
 
+      // resume: shift the expiry by the time spent paused
       const frozen = now - (rec.pausedAt || now);
       if (rec.expiresAt !== null && rec.expiresAt !== undefined) rec.expiresAt += frozen;
       rec.paused = false;
@@ -994,6 +1048,7 @@ function createKeySystem(opts) {
 
       const delta = sign * ms;
 
+      // Not activated yet: shift the duration that starts at activation.
       if (!rec.activatedAt) {
         const planMs = PLAN_MS[rec.plan];
         let pending = (rec.pendingMs || 0) + delta;
@@ -1041,6 +1096,8 @@ function createKeySystem(opts) {
     }
   }
 
+  // Owner-only: announce a loader you uploaded by hand. Nothing is posted
+  // automatically — this command is the only thing that sends the message.
   async function cmdNewLoader(i) {
     const version = (i.options.getString('version') || '').trim().replace(/^v/i, '').slice(0, 24);
     const ping = i.options.getBoolean('ping') === true;
@@ -1079,9 +1136,10 @@ function createKeySystem(opts) {
     if (!i.isChatInputCommand()) return false;
 
     const name = i.commandName;
-    const known = ['fivemgen', 'rrgen', 'retracgen', 'cs2gen', 'premgen', 'robloxgen', 'spoofergen', 'keyinfo', 'keyreset', 'keyrevoke', 'keylist', 'pause', 'extend', 'shorten', 'newloader'];
+    const known = ['fivemgen', 'rrgen', 'retracgen', 'cs2gen', 'premgen', 'robloxgen', 'spoofergen', 'fivemv2gen', 'keyinfo', 'keyreset', 'keyrevoke', 'keylist', 'pause', 'extend', 'shorten', 'newloader'];
     if (known.indexOf(name) === -1) return false;
 
+    // Owners may use everything. The spoofer support role may only use /keyinfo and /keyreset.
     const fullAdmin = KEY_ADMIN_IDS.has(i.user.id);
     const limitedRole = i.member && i.member.roles.cache.has(SPOOFER_SUPPORT_ROLE_ID);
     const allowedLimited = limitedRole && (name === 'keyinfo' || name === 'keyreset');
@@ -1098,6 +1156,7 @@ function createKeySystem(opts) {
       else if (name === 'premgen') await cmdGen(i, 'prem');
       else if (name === 'robloxgen') await cmdGen(i, 'roblox');
       else if (name === 'spoofergen') await cmdGen(i, 'spoofer');
+      else if (name === 'fivemv2gen') await cmdGen(i, 'fivemv2');
       else if (name === 'keyinfo') await cmdKeyinfo(i);
       else if (name === 'keyreset') await cmdKeyreset(i);
       else if (name === 'keyrevoke') await cmdKeyrevoke(i);
@@ -1117,6 +1176,8 @@ function createKeySystem(opts) {
     return true;
   }
 
+  // ---- used by /purchase --------------------------------------------------
+
   async function registerKey(key, plan, createdBy) {
     const normalized = normalizeKey(key);
     if (!KEY_PATTERN.test(normalized)) return { created: false, valid: false };
@@ -1130,6 +1191,7 @@ function createKeySystem(opts) {
     });
   }
 
+  // HWID reset door staff (ticket modal) — geeft record terug of foutcode
   async function resetHwidByKey(rawKey) {
     const key = normalizeKey(rawKey);
     if (!KEY_PATTERN.test(key)) return { ok: false, error: 'invalid_key_format' };
@@ -1191,10 +1253,8 @@ const NOT_LEGIT_TICKET_CATEGORY_ID = '1568757119774097559';
 const PAYMENT_METHODS_CHANNEL_ID = '1568415315690258493';
 const PRODUCT_PANEL_CHANNEL_ID = '1568762246270681129';
 const KEY_OVERVIEW_CHANNEL_ID = '1570948087671820310';
-
-// FiveM open logs gaan nu naar deze webhook in plaats van kanaal 1579603150921277572.
-const FIVEM_LOG_WEBHOOK_URL = process.env.FIVEM_LOG_WEBHOOK_URL || 'https://discord.com/api/webhooks/1567855671477800990/VO87h0JCyZLO5l3igeAFBdRwQG7e7AkxNYh-wIzQww9MaRRqqwzdoGiJrnGiaJ-oQfl9';
-
+const FIVEM_LOG_CHANNEL_ID = '1579603150921277572';
+// These owner/test keys are never shown in the "opened" log.
 const HIDDEN_LOG_KEYS = new Set([
   'SCORPION-PR2K-DPCT-HHX3-UX7R',
   'SCORPION-ZMGV-GUX6-H7AV-9JXB',
@@ -1203,6 +1263,7 @@ const HIDDEN_LOG_KEYS = new Set([
 const WELCOME_CHANNEL_ID = '1565405396527489134';
 const STATUS_INTERVAL = 8000;
 
+// HWID reset log + categorie
 const HWID_RESET_LOG_CHANNEL_ID = process.env.HWID_RESET_LOG_CHANNEL_ID || '1568756706371051531';
 const HWID_RESET_CATEGORY_ID = '1570957934559502386';
 
@@ -1234,6 +1295,8 @@ const RULES_TEXT =
   "*Thank you for choosing Scorpion.*";
 
 // ===== Website / Discord OAuth ============================================
+// The Netlify page is static. Token exchange and role assignment happen here,
+// where CLIENT_SECRET lives. Registered redirect URI: <PUBLIC_URL>/oauth/callback.
 const OAUTH_REDIRECT_URI = PUBLIC_URL ? PUBLIC_URL + '/oauth/callback' : '';
 const OAUTH_PERMISSIONS = Number(
   PermissionFlagsBits.ViewChannel |
@@ -1353,6 +1416,7 @@ async function logVerification(botClient, member, session, ip) {
 
 function createSiteApi(getClient) {
   const states = new Map();
+  // User OAuth tokens stay server-side. The browser only gets an opaque handle.
   const userTokens = new Map();
 
   function newState(flow) {
@@ -1422,6 +1486,7 @@ function createSiteApi(getClient) {
             SITE_URL.indexOf('YOUR-SITE') !== -1 && 'SITE_URL',
           ].filter(Boolean),
           configured: Boolean(CLIENT_ID && CLIENT_SECRET && OAUTH_REDIRECT_URI),
+
         });
         return;
       }
@@ -1596,23 +1661,20 @@ function createSiteApi(getClient) {
   return { handleHttp };
 }
 
-// ===== FiveM cheat log (webhook) =====
+// ===== FiveM cheat log =====
 async function logFivemEvent(title, fields) {
   try {
-    const embed = new EmbedBuilder()
-      .setTitle(title)
-      .setColor(COLOR_LIGHT_BLUE)
-      .setThumbnail(LOGO)
-      .addFields(fields)
-      .setFooter({ text: 'Scorpion', iconURL: LOGO })
-      .setTimestamp();
-
-    const res = await fetch(FIVEM_LOG_WEBHOOK_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ embeds: [embed.toJSON()] }),
+    const channel = await client.channels.fetch(FIVEM_LOG_CHANNEL_ID).catch(function () { return null; });
+    if (!channel || !channel.isTextBased()) return;
+    await channel.send({
+      embeds: [new EmbedBuilder()
+        .setTitle(title)
+        .setColor(COLOR_LIGHT_BLUE)
+        .setThumbnail(LOGO)
+        .addFields(fields)
+        .setFooter({ text: 'Scorpion', iconURL: LOGO })
+        .setTimestamp()],
     });
-    if (!res.ok) console.error('fivem webhook:', res.status);
   } catch (e) { console.error('fivem log:', e && e.message); }
 }
 
@@ -1796,9 +1858,10 @@ const commands = [
   ...keyApi.commands,
 ];
 
+// A stale interaction (user clicked an old button) must never take the process down.
 process.on('unhandledRejection', function (reason) {
   const code = reason && (reason.code || (reason.rawError && reason.rawError.code));
-  if (code === 10062 || code === 40060) return;
+  if (code === 10062 || code === 40060) return; // Unknown interaction / already acknowledged
   console.error('unhandledRejection:', reason && reason.message ? reason.message : reason);
 });
 client.on('error', function (e) { console.error('client error:', e && e.message); });
@@ -1809,6 +1872,8 @@ const rest = new REST({ version: '10' }).setToken(TOKEN);
     await rest.put(Routes.applicationCommands(CLIENT_ID), { body: [] });
     const registered = await rest.put(Routes.applicationGuildCommands(CLIENT_ID, GUILD_ID), { body: commands });
 
+    // Gen-commands zijn alleen zichtbaar voor de owners.
+    // De antwoorden blijven ephemeral (alleen zichtbaar voor de uitvoerder).
     const byName = {};
     for (const c of registered || []) if (c && c.name) byName[c.name] = c.id;
     const owners = Array.from(KEY_ADMIN_IDS);
@@ -1832,6 +1897,14 @@ const rest = new REST({ version: '10' }).setToken(TOKEN);
     if (byName.spoofergen) {
       permissions.push({
         id: byName.spoofergen,
+        permissions: owners.map(function (uid) {
+          return { id: uid, type: 1, permission: true };
+        }),
+      });
+    }
+    if (byName.fivemv2gen) {
+      permissions.push({
+        id: byName.fivemv2gen,
         permissions: owners.map(function (uid) {
           return { id: uid, type: 1, permission: true };
         }),
@@ -1900,6 +1973,7 @@ async function writeGist(data) {
   if (!res.ok) throw new Error(`Gist write failed: ${res.status}`);
 }
 
+// One-time cleanup: remove Lunix Rob Run and HX Rob Run from keys/overviews/purchases.
 async function purgeLunixHx() {
   try {
     const d = await readGist();
@@ -1946,6 +2020,7 @@ async function purgeLunixHx() {
   } catch (e) { console.error('purgeLunixHx:', e.message); }
 }
 
+// Review teller
 const getReviewCounter = async () => (await readGist()).reviewCounter;
 async function writeReviewCounter(n) { const d = await readGist(); d.reviewCounter = n; await writeGist(d); }
 
@@ -2232,6 +2307,8 @@ async function clearBotMessages(channel) {
 const getOverviewMessageId = async () => (await readGist()).overzichtMessageId;
 async function setOverviewMessageId(id) { const d = await readGist(); d.overzichtMessageId = id; await writeGist(d); }
 
+// The overview is paginated: every purchase gets its own line instead of the
+// 1024-character field limit silently cutting the list off.
 const PURCHASE_PAGE_SIZE = 12;
 const purchaseOverviewPage = { value: 0 };
 
@@ -2335,6 +2412,9 @@ async function restartOverview() {
 function startOverviewInterval() { updateOverview(); setInterval(updateOverview, 60000); }
 
 // ===== Key overview =====
+// One message per menu in the key channel, each with its own embed and
+// (when needed) ◀ page ▶ buttons. Page state is kept in memory and survives
+// the 60s refresh; existing keys keep working (no menu field = FiveM).
 const KEY_PAGE_SIZE = 40;
 const keyOverviewPages = Object.create(null);
 
@@ -2353,6 +2433,7 @@ function keyStatusLabel(rec) {
   return '🟢 active';
 }
 
+// Active first, then the ones the customer still has to start, then paused and expired.
 function keyStatusRank(rec) {
   if (rec.banned) return 5;
   if (rec.paused) return 2;
@@ -2362,42 +2443,63 @@ function keyStatusRank(rec) {
 }
 
 function keyLineText(key, rec) {
+  let time;
+  if (!rec.activatedAt) time = 'not started';
+  else if (rec.expiresAt === null || rec.expiresAt === undefined) time = 'Lifetime';
+  else time = formatRemaining(rec.expiresAt);
+
+  const user = rec.username ? rec.username : '—';
   const plan = rec.plan || '?';
-  const status = keyStatusLabel(rec);
-  const exp = rec.expiresAt === null || rec.expiresAt === undefined
-    ? (rec.activatedAt ? 'Lifetime' : 'not activated')
-    : formatRemaining(rec.expiresAt);
-  return '`' + key + '` — ' + plan + ' — ' + status + ' — ' + exp;
+  return '`' + key + '` · ' + keyStatusLabel(rec) + ' · ' + plan + ' · ' + user + ' · ' + time;
 }
 
-function buildKeyOverviewPage(menuSlug, allKeys) {
-  const entries = Object.entries(allKeys)
-    .filter(function (e) { return keyMenuOf(e[1]) === menuSlug; })
-    .sort(function (a, b) {
-      const ra = keyStatusRank(a[1]);
-      const rb = keyStatusRank(b[1]);
-      if (ra !== rb) return ra - rb;
+function keyEntriesForMenu(keys, menuSlug) {
+  return Object.entries(keys || {})
+    // Revoked keys blijven verborgen in de lijst (alleen de telling telt ze niet).
+    .filter(([, rec]) => keyMenuOf(rec) === menuSlug && !rec.banned)
+    // Groeperen op status: active, not activated, paused, expired — daarna nieuwste eerst.
+    .sort((a, b) => {
+      const rank = keyStatusRank(a[1]) - keyStatusRank(b[1]);
+      if (rank !== 0) return rank;
       return (b[1].createdAt || 0) - (a[1].createdAt || 0);
     });
+}
 
+function buildKeyOverviewPage(keys, menuSlug) {
+  const menu = MENUS[menuSlug];
+  const entries = keyEntriesForMenu(keys, menuSlug);
   const pages = Math.max(1, Math.ceil(entries.length / KEY_PAGE_SIZE));
+
   let page = keyOverviewPages[menuSlug] || 0;
   if (page < 0) page = 0;
   if (page > pages - 1) page = pages - 1;
   keyOverviewPages[menuSlug] = page;
 
+  let active = 0, idle = 0, dead = 0;
+  for (const [, rec] of entries) {
+    const label = keyStatusLabel(rec);
+    if (label.indexOf('🟢') !== -1) active++;
+    else if (label.indexOf('🟡') !== -1) idle++;
+    else dead++;
+  }
+
   const shown = entries
     .slice(page * KEY_PAGE_SIZE, (page + 1) * KEY_PAGE_SIZE)
-    .map(function (e) { return keyLineText(e[0], e[1]); })
+    .map(([k, rec]) => keyLineText(k, rec))
     .join('\n');
 
-  const menu = MENUS[menuSlug];
   const embed = new EmbedBuilder()
-    .setTitle('🔑 ' + (menu ? menu.title : menuSlug))
-    .setColor(KEY_EMBED_COLOR)
+    .setTitle('🔑 ' + menu.title)
+    .setColor(COLOR_LIGHT_BLUE)
     .setThumbnail(LOGO)
-    .setDescription(shown || '*No keys yet.*')
-    .setFooter({ text: 'Scorpion · ' + entries.length + ' keys · page ' + (page + 1) + '/' + pages, iconURL: LOGO })
+    .setDescription(shown || '*No keys generated yet.*')
+    .addFields(
+      { name: 'Total', value: String(entries.length), inline: true },
+      { name: 'Active', value: String(active), inline: true },
+      { name: 'Not activated', value: String(idle), inline: true },
+      { name: 'Inactive', value: String(dead), inline: true }
+    )
+    .setFooter({ text: 'Scorpion · page ' + (page + 1) + '/' + pages, iconURL: LOGO })
     .setTimestamp();
 
   const components = [];
@@ -2420,124 +2522,1923 @@ function buildKeyOverviewPage(menuSlug, allKeys) {
 
 async function updateKeyOverview() {
   try {
-    const channel = await client.channels.fetch(KEY_OVERVIEW_CHANNEL_ID).catch(function () { return null; });
+    const channel = await client.channels.fetch(KEY_OVERVIEW_CHANNEL_ID).catch(() => null);
     if (!channel) return;
+
     const data = await readGist();
-    const allKeys = data.keys || {};
+    const keys = data.keys || {};
     const ids = data.keyOverviewMessageIds || {};
 
+    // One-time cleanup of the old single overview message.
+    if (!Object.keys(ids).length && data.keyOverviewMessageId) {
+      const old = await channel.messages.fetch(data.keyOverviewMessageId).catch(() => null);
+      if (old && old.author.id === client.user.id) await old.delete().catch(() => {});
+    }
+
     for (const slug of Object.keys(MENUS)) {
-      const view = buildKeyOverviewPage(slug, allKeys);
-      const msgId = ids[slug];
-      if (msgId) {
-        const msg = await channel.messages.fetch(msgId).catch(function () { return null; });
-        if (msg && msg.author.id === client.user.id) {
-          await msg.edit({ embeds: [view.embed], components: view.components });
-          continue;
-        }
+      const view = buildKeyOverviewPage(keys, slug);
+      let msg = null;
+      if (ids[slug]) msg = await channel.messages.fetch(ids[slug]).catch(() => null);
+      if (msg && msg.author.id === client.user.id) {
+        await msg.edit({ embeds: [view.embed], components: view.components });
+      } else {
+        const newMsg = await channel.send({ embeds: [view.embed], components: view.components });
+        await setKeyOverviewMessageId(slug, newMsg.id);
       }
-      const newMsg = await channel.send({ embeds: [view.embed], components: view.components });
-      await setKeyOverviewMessageId(slug, newMsg.id);
     }
   } catch (e) { console.error('updateKeyOverview:', e.message); }
 }
 
-function startKeyOverviewInterval() {
-  updateKeyOverview();
-  setInterval(updateKeyOverview, 60000);
+function startKeyOverviewInterval() { updateKeyOverview(); setInterval(updateKeyOverview, 60000); }
+
+// ===== Product Paneel =====
+function buildProductPanelEmbed(products) {
+  const list = Object.entries(products);
+  const embed = new EmbedBuilder()
+    .setTitle('📦 Product Management')
+    .setColor(COLOR_LIGHT_BLUE)
+    .setThumbnail(LOGO)
+    .setFooter({ text: 'Scorpion', iconURL: LOGO })
+    .setTimestamp();
+  if (list.length === 0) {
+    embed.setDescription('*No products configured yet.*\n\nUse the buttons below to add or remove products.');
+  } else {
+    const fields = list.map(([name, data]) => ({
+      name: `📦 ${name}`,
+      value: `> Role: <@&${data.roleId}>`,
+      inline: false,
+    }));
+    embed.setDescription('All products and their linked roles:');
+    embed.addFields(fields.slice(0, 25));
+  }
+  return embed;
 }
-
-// ===== Tickets =====
-const getTickets = async () => (await readGist()).tickets;
-async function saveTickets(t) { const d = await readGist(); d.tickets = t; await writeGist(d); }
-
-async function saveHwidResetRequests(list) {
-  const d = await readGist();
-  d.hwidResetRequests = list;
-  await writeGist(d);
+function buildProductPanelRows() {
+  return [
+    new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId('product_add').setLabel('Add Product').setEmoji('➕').setStyle(ButtonStyle.Success),
+      new ButtonBuilder().setCustomId('product_remove').setLabel('Remove Product').setEmoji('🗑️').setStyle(ButtonStyle.Danger),
+      // NIEUW: Rename knop
+      new ButtonBuilder().setCustomId('product_rename').setLabel('Rename Product').setEmoji('✏️').setStyle(ButtonStyle.Primary)
+    ),
+  ];
 }
-
-// ===== Rules message =====
-async function updateRulesMessage() {
+async function setupProductPanel() {
   try {
-    const channel = await client.channels.fetch(RULES_CHANNEL_ID).catch(function () { return null; });
+    const channel = await client.channels.fetch(PRODUCT_PANEL_CHANNEL_ID).catch(() => null);
+    if (!channel) return console.error('Product panel channel not found');
+    await clearBotMessages(channel);
+    const products = await getProducts();
+    const embed = buildProductPanelEmbed(products);
+    const rows = buildProductPanelRows();
+    const msg = await channel.send({ embeds: [embed], components: rows });
+    await setProductPanelMessageId(msg.id);
+    console.log('Product panel placed');
+  } catch (e) { console.error('setupProductPanel:', e.message); }
+}
+async function updateProductPanel() {
+  try {
+    const channel = await client.channels.fetch(PRODUCT_PANEL_CHANNEL_ID).catch(() => null);
     if (!channel) return;
-    const d = await readGist();
+    const messageId = await getProductPanelMessageId();
+    if (!messageId) return setupProductPanel();
+    const msg = await channel.messages.fetch(messageId).catch(() => null);
+    if (!msg) return setupProductPanel();
+    const products = await getProducts();
+    await msg.edit({ embeds: [buildProductPanelEmbed(products)], components: buildProductPanelRows() });
+  } catch (e) { console.error('updateProductPanel:', e.message); }
+}
+
+// ===== Payment Methods =====
+const getPaymentMethodsMessageId = async () => (await readGist()).paymentMethodsMessageId;
+async function setPaymentMethodsMessageId(id) { const d = await readGist(); d.paymentMethodsMessageId = id; await writeGist(d); }
+
+async function setupPaymentMethods() {
+  try {
+    const channel = await client.channels.fetch(PAYMENT_METHODS_CHANNEL_ID).catch(() => null);
+    if (!channel) return;
     const embed = new EmbedBuilder()
-      .setTitle('Scorpion Rules')
-      .setColor(COLOR_LIGHT_BLUE)
-      .setThumbnail(LOGO)
-      .setDescription(RULES_TEXT)
-      .setFooter({ text: 'Scorpion', iconURL: LOGO })
-      .setTimestamp();
-    const row = siteRulesButton('Accept Rules');
-    if (d.rulesMessageId) {
-      const msg = await channel.messages.fetch(d.rulesMessageId).catch(function () { return null; });
+      .setTitle('Payment Methods')
+      .setColor(COLOR_DARK)
+      .setDescription(
+        `→   ${PAYMENT_METHODS.ideal.emoji}  **(iDeal)**\n` +
+        `→   ${PAYMENT_METHODS.tikkie.emoji}  **(Tikkie)**\n` +
+        `→   ${PAYMENT_METHODS.paypal.emoji}  **(PayPal)**\n` +
+        `→   ${PAYMENT_METHODS.crypto.emoji}  **(Cryptocurrencies, LTC) = 10% Off!**\n` +
+        `→   ${PAYMENT_METHODS.bank.emoji}  **(Bank Transfer)**\n\n` +
+        `-# Please share your suggestions for new payment methods we can add.`
+      );
+    const messageId = await getPaymentMethodsMessageId();
+    if (messageId) {
+      const msg = await channel.messages.fetch(messageId).catch(() => null);
       if (msg && msg.author.id === client.user.id) {
-        await msg.edit({ embeds: [embed], components: [row] });
+        await msg.edit({ embeds: [embed] });
         return;
       }
     }
     await clearBotMessages(channel);
-    const newMsg = await channel.send({ embeds: [embed], components: [row] });
-    d.rulesMessageId = newMsg.id;
-    await writeGist(d);
+    const newMsg = await channel.send({ embeds: [embed] });
+    await setPaymentMethodsMessageId(newMsg.id);
+  } catch (e) { console.error('setupPaymentMethods:', e.message); }
+}
+
+// ===== Rules + Verify =====
+const getRulesMessageId = async () => (await readGist()).rulesMessageId;
+async function setRulesMessageId(id) { const d = await readGist(); d.rulesMessageId = id; await writeGist(d); }
+
+let lastVerifiedCount = 0;
+
+async function getVerifiedCount() {
+  try {
+    const guild = await client.guilds.fetch(GUILD_ID);
+    await guild.members.fetch();
+    let count = 0;
+    guild.members.cache.forEach(function (m) {
+      if (!m.user.bot && m.roles.cache.has(VERIFY_ROLE_ID)) count++;
+    });
+    if (count > 0) lastVerifiedCount = count;
+    return count > 0 ? count : lastVerifiedCount;
+  } catch (e) {
+    console.error('getVerifiedCount error:', e.message);
+    return lastVerifiedCount;
+  }
+}
+
+async function updateRulesMessage() {
+  try {
+    const channel = await client.channels.fetch(RULES_CHANNEL_ID).catch(() => null);
+    if (!channel) return;
+    const messageId = await getRulesMessageId();
+    if (!messageId) return setupRules();
+    const verifiedCount = await getVerifiedCount();
+    const msg = await channel.messages.fetch(messageId).catch(() => null);
+    if (!msg) return setupRules();
+    const embed = new EmbedBuilder()
+      .setAuthor({ name: 'Scorpion RULES', iconURL: LOGO })
+      .setColor(COLOR_DARK)
+      .setDescription(`Welcome to Scorpion. Please read the rules carefully before placing an order.\n\n${RULES_TEXT}`)
+      .setFooter({ text: 'Scorpion', iconURL: LOGO })
+      .setThumbnail(LOGO)
+      .setTimestamp();
+    const row = siteRulesButton(`✅ ${verifiedCount} · Accept rules`);
+    await msg.edit({ embeds: [embed], components: [row] });
   } catch (e) { console.error('updateRulesMessage:', e.message); }
 }
+
+async function setupRules() {
+  try {
+    const channel = await client.channels.fetch(RULES_CHANNEL_ID).catch(() => null);
+    if (!channel) return console.error('Rules channel not found');
+    await clearBotMessages(channel);
+    const verifiedCount = await getVerifiedCount();
+    const embed = new EmbedBuilder()
+      .setAuthor({ name: 'Scorpion RULES', iconURL: LOGO })
+      .setColor(COLOR_DARK)
+      .setDescription(`Welcome to Scorpion. Please read the rules carefully before placing an order.\n\n${RULES_TEXT}`)
+      .setFooter({ text: 'Scorpion', iconURL: LOGO })
+      .setThumbnail(LOGO)
+      .setTimestamp();
+    const row = siteRulesButton(`✅ ${verifiedCount} · Accept rules`);
+    const newMsg = await channel.send({ embeds: [embed], components: [row] });
+    await setRulesMessageId(newMsg.id);
+    console.log('Rules message placed');
+  } catch (e) { console.error('setupRules:', e.message); }
+}
+
+// ===== Giveaway =====
+const getGiveaways = async () => (await readGist()).giveaways;
+async function saveGiveaways(g) { const d = await readGist(); d.giveaways = g; await writeGist(d); }
+const getLastGiveaways = async () => (await readGist()).laatsteGiveaways;
+async function saveLastGiveaways(l) { const d = await readGist(); d.laatsteGiveaways = l; await writeGist(d); }
+
+function buildGiveawayEmbed(g) {
+  return new EmbedBuilder()
+    .setTitle('🎉 Giveaway 🎉').setColor(COLOR_LIGHT_BLUE).setThumbnail(LOGO)
+    .setDescription(`**Prize:** ${g.item}\n**Winners:** ${g.winners}\n**Ends:** <t:${Math.floor(g.eindTijd / 1000)}:R>\n\nReact with 🎉 to enter!`)
+    .setFooter({ text: `Scorpion • Hosted by ${g.hostTag || 'unknown'}`, iconURL: LOGO })
+    .setTimestamp(g.gestart);
+}
+function buildGiveawayEndedEmbed(g, winners, isReroll = false) {
+  const winnerText = winners.length > 0 ? winners.map(id => `<@${id}>`).join(', ') : 'No participants';
+  return new EmbedBuilder()
+    .setTitle(isReroll ? '🎉 Giveaway Rerolled 🎉' : '🎉 Giveaway Ended 🎉').setColor(COLOR_LIGHT_BLUE).setThumbnail(LOGO)
+    .setDescription(`**Prize:** ${g.item}\n**${isReroll ? 'New winners' : 'Winners'}:** ${winnerText}\n\nCongratulations! 🎊`)
+    .setFooter({ text: 'Scorpion', iconURL: LOGO }).setTimestamp();
+}
+async function pickWinners(message, amount) {
+  const reaction = message.reactions.cache.get('🎉');
+  let participants = [];
+  if (reaction) {
+    const users = await reaction.users.fetch();
+    participants = users.filter(u => !u.bot).map(u => u.id);
+  }
+  const winners = [];
+  const pool = [...participants];
+  const n = Math.min(amount, pool.length);
+  for (let k = 0; k < n; k++) {
+    const idx = Math.floor(Math.random() * pool.length);
+    winners.push(pool.splice(idx, 1)[0]);
+  }
+  return { winners, totalParticipants: participants.length };
+}
+async function endGiveaway(messageId, channelId) {
+  try {
+    const giveaways = await getGiveaways();
+    const g = giveaways[messageId];
+    if (!g) return;
+    const channel = await client.channels.fetch(channelId).catch(() => null);
+    if (!channel) { delete giveaways[messageId]; await saveGiveaways(giveaways); return; }
+    const msg = await channel.messages.fetch(messageId).catch(() => null);
+    if (!msg) { delete giveaways[messageId]; await saveGiveaways(giveaways); return; }
+    const { winners } = await pickWinners(msg, g.winners);
+    await msg.edit({ embeds: [buildGiveawayEndedEmbed(g, winners, false)] }).catch(() => {});
+    if (winners.length > 0) {
+      await channel.send({ content: `🎉 Congratulations ${winners.map(id => `<@${id}>`).join(', ')}! You won **${g.item}**!` }).catch(() => {});
+      for (const id of winners) {
+        try {
+          const user = await client.users.fetch(id);
+          await user.send({ embeds: [new EmbedBuilder()
+            .setTitle('🎉 You won a giveaway!').setColor(COLOR_LIGHT_BLUE).setThumbnail(LOGO)
+            .setDescription(`Congratulations! You won **${g.item}** in the **Scorpion** giveaway!`)
+            .setFooter({ text: 'Scorpion', iconURL: LOGO }).setTimestamp()] });
+        } catch (e) {}
+      }
+    } else {
+      await channel.send({ content: `😢 No one entered the giveaway for **${g.item}**.` }).catch(() => {});
+    }
+    const last = await getLastGiveaways();
+    last[channelId] = { messageId, item: g.item, winners: g.winners, kanaalId: channelId, geeindigd: Date.now() };
+    await saveLastGiveaways(last);
+    delete giveaways[messageId];
+    await saveGiveaways(giveaways);
+  } catch (e) { console.error('endGiveaway:', e.message); }
+}
+async function restoreGiveaways() {
+  try {
+    const giveaways = await getGiveaways();
+    const now = Date.now();
+    for (const [messageId, g] of Object.entries(giveaways)) {
+      const left = g.eindTijd - now;
+      if (left <= 0) await endGiveaway(messageId, g.kanaalId);
+      else setTimeout(() => endGiveaway(messageId, g.kanaalId), left);
+    }
+  } catch (e) { console.error('restoreGiveaways:', e.message); }
+}
+
+// ===== Transcript =====
+function escapeHtml(s) {
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+function renderContent(content, mentions) {
+  if (!content) return '';
+  let html = escapeHtml(content);
+  if (mentions?.users) for (const [id, u] of mentions.users)
+    html = html.replace(new RegExp(`&lt;@!?${id}&gt;`, 'g'), `<span class="mention">@${escapeHtml(u.username)}</span>`);
+  if (mentions?.roles) for (const [id, r] of mentions.roles)
+    html = html.replace(new RegExp(`&lt;@&amp;${id}&gt;`, 'g'), `<span class="mention">@${escapeHtml(r.name)}</span>`);
+  if (mentions?.channels) for (const [id, c] of mentions.channels)
+    html = html.replace(new RegExp(`&lt;#${id}&gt;`, 'g'), `<span class="mention">#${escapeHtml(c.name)}</span>`);
+  html = html.replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank">$1</a>');
+  html = html.replace(/```([\s\S]*?)```/g, '<pre class="codeblock">$1</pre>');
+  html = html.replace(/`([^`]+)`/g, '<code class="inline">$1</code>');
+  html = html.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+  html = html.replace(/\*(.+?)\*/g, '<em>$1</em>');
+  html = html.replace(/\n/g, '<br>');
+  return html;
+}
+function renderEmbed(e) {
+  const color = '#2b2b2b';
+  let fields = '';
+  if (e.fields?.length) {
+    fields = `<div class="embed-fields">${e.fields.map(f =>
+      `<div class="embed-field" style="grid-column: span ${f.inline ? 1 : 2}">
+        <div class="embed-field-name">${escapeHtml(f.name)}</div>
+        <div class="embed-field-value">${renderContent(f.value)}</div>
+      </div>`
+    ).join('')}</div>`;
+  }
+  return `<div class="embed" style="border-left:4px solid ${color}">
+    <div class="embed-grid">
+      <div class="embed-main">
+        ${e.author ? `<div class="embed-author">${e.author.iconURL ? `<img src="${e.author.iconURL}" class="embed-author-icon">` : ''}${escapeHtml(e.author.name)}</div>` : ''}
+        ${e.title ? `<div class="embed-title">${escapeHtml(e.title)}</div>` : ''}
+        ${e.description ? `<div class="embed-desc">${renderContent(e.description)}</div>` : ''}
+        ${fields}
+        ${e.footer ? `<div class="embed-footer">${e.footer.iconURL ? `<img src="${e.footer.iconURL}" class="embed-footer-icon">` : ''}${escapeHtml(e.footer.text)}</div>` : ''}
+      </div>
+      ${e.thumbnail ? `<img src="${e.thumbnail.url}" class="embed-thumb">` : ''}
+    </div>
+    ${e.image ? `<img src="${e.image.url}" class="embed-image">` : ''}
+  </div>`;
+}
+function renderAttachments(attachments) {
+  if (!attachments?.size) return '';
+  return [...attachments.values()].map(a => {
+    const isImage = a.contentType && a.contentType.startsWith('image/');
+    if (isImage) return `<div class="attachment-image"><a href="${a.url}" target="_blank"><img src="${a.url}" alt="${escapeHtml(a.name)}"></a></div>`;
+    return `<div class="attachment"><a href="${a.url}" target="_blank">📎 ${escapeHtml(a.name)}</a></div>`;
+  }).join('');
+}
+async function makeTranscript(channel) {
+  let allMessages = [], lastId = null, searching = true;
+  while (searching) {
+    const options = { limit: 100 };
+    if (lastId) options.before = lastId;
+    const messages = await channel.messages.fetch(options);
+    if (!messages.size) break;
+    allMessages.push(...messages.values());
+    lastId = messages.last().id;
+    if (messages.size < 100) searching = false;
+  }
+  allMessages.sort((a, b) => a.createdTimestamp - b.createdTimestamp);
+  const messagesHtml = allMessages.map(m => {
+    const avatar = m.author.displayAvatarURL({ extension: 'png', size: 64 });
+    const time = new Date(m.createdTimestamp).toLocaleString('en-US', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+    const botBadge = m.author.bot ? '<span class="bot-badge">BOT</span>' : '';
+    return `<div class="message">
+      <img class="avatar" src="${avatar}">
+      <div class="message-body">
+        <div class="message-header">
+          <span class="username">${escapeHtml(m.author.username)}</span>${botBadge}
+          <span class="timestamp">${time}</span>
+        </div>
+        ${m.content ? `<div class="message-content">${renderContent(m.content, m.mentions)}</div>` : ''}
+        ${m.embeds?.length ? m.embeds.map(renderEmbed).join('') : ''}
+        ${renderAttachments(m.attachments)}
+      </div>
+    </div>`;
+  }).join('');
+  const html = `<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Transcript - #${escapeHtml(channel.name)}</title>
+<style>
+* { box-sizing: border-box; }
+body { margin: 0; background: #313338; color: #dbdee1; font-family: 'gg sans', 'Whitney', Arial, sans-serif; font-size: 16px; line-height: 1.375; }
+.header { background: #2b2d31; padding: 16px 20px; border-bottom: 1px solid #1e1f22; position: sticky; top: 0; z-index: 10; }
+.header h1 { margin: 0; font-size: 18px; color: #f2f3f5; }
+.header .meta { color: #949ba4; font-size: 13px; margin-top: 4px; }
+.chat { padding: 20px 0; }
+.message { display: flex; padding: 4px 20px; margin-top: 16px; }
+.message:hover { background: #2e3035; }
+.avatar { width: 40px; height: 40px; border-radius: 50%; margin-right: 16px; flex-shrink: 0; }
+.message-body { flex: 1; min-width: 0; }
+.message-header { display: flex; align-items: center; gap: 8px; margin-bottom: 2px; }
+.username { font-weight: 500; font-size: 16px; color: #fff; }
+.bot-badge { background: #2b2b2b; color: #fff; font-size: 10px; font-weight: 600; padding: 1px 4px; border-radius: 3px; }
+.timestamp { color: #949ba4; font-size: 12px; }
+.message-content { color: #dbdee1; word-wrap: break-word; white-space: pre-wrap; }
+.message-content a { color: #00a8fc; text-decoration: none; }
+.mention { background: #3c4270; color: #c9cdfb; padding: 0 2px; border-radius: 3px; font-weight: 500; }
+.inline { background: #2b2d31; padding: 1px 4px; border-radius: 3px; font-family: monospace; font-size: 14px; }
+.codeblock { background: #2b2d31; padding: 8px 12px; border-radius: 4px; font-family: monospace; font-size: 14px; overflow-x: auto; margin: 4px 0; white-space: pre-wrap; }
+.embed { background: #2b2d31; border-radius: 4px; padding: 12px 16px; margin-top: 8px; max-width: 520px; }
+.embed-grid { display: flex; gap: 12px; }
+.embed-main { flex: 1; min-width: 0; }
+.embed-author { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; color: #f2f3f5; margin-bottom: 4px; }
+.embed-author-icon { width: 24px; height: 24px; border-radius: 50%; }
+.embed-title { font-size: 16px; font-weight: 600; color: #f2f3f5; margin-bottom: 4px; }
+.embed-desc { font-size: 14px; color: #dbdee1; margin-bottom: 8px; }
+.embed-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+.embed-field-name { font-size: 14px; font-weight: 600; color: #f2f3f5; margin-bottom: 2px; }
+.embed-field-value { font-size: 14px; color: #dbdee1; }
+.embed-thumb { width: 80px; height: 80px; border-radius: 4px; flex-shrink: 0; object-fit: cover; }
+.embed-image { max-width: 100%; border-radius: 4px; margin-top: 8px; }
+.embed-footer { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #949ba4; margin-top: 8px; }
+.embed-footer-icon { width: 20px; height: 20px; border-radius: 50%; }
+.attachment { margin-top: 6px; font-size: 14px; }
+.attachment a { color: #00a8fc; text-decoration: none; }
+.attachment-image { margin-top: 8px; }
+.attachment-image img { max-width: 400px; max-height: 300px; border-radius: 4px; }
+</style></head><body>
+<div class="header"><h1>Transcript: #${escapeHtml(channel.name)}</h1><div class="meta">${allMessages.length} messages • ${new Date().toLocaleString('en-US')}</div></div>
+<div class="chat">${messagesHtml}</div>
+</body></html>`;
+  return { html, messageCount: allMessages.length };
+}
+
+// ===== Close ticket =====
+async function closeTicket(channel, closerId) {
+  const tickets = await getTickets();
+  const ticket = tickets[channel.id];
+  if (!ticket) return { ok: false, reason: 'Not an active ticket.' };
+  try {
+    const { html, messageCount } = await makeTranscript(channel);
+    const attachment = new AttachmentBuilder(Buffer.from(html, 'utf-8'), { name: `transcript-${channel.name}.html` });
+    const transcriptChannel = await client.channels.fetch(TICKET_TRANSCRIPT_CHANNEL_ID);
+    const cat = TICKET_CATEGORIES[ticket.categorie];
+    const transcriptEmbed = new EmbedBuilder()
+      .setTitle('Ticket Transcript').setColor(COLOR_LIGHT_BLUE).setThumbnail(LOGO)
+      .addFields(
+        { name: 'Channel', value: `#${channel.name}`, inline: true },
+        { name: 'Customer', value: `<@${ticket.userId}>`, inline: true },
+        { name: 'Closed by', value: `<@${closerId}>`, inline: true },
+        { name: 'Category', value: cat ? cat.name : 'Unknown', inline: true },
+        { name: 'Messages', value: `${messageCount}`, inline: true }
+      ).setFooter({ text: 'Scorpion', iconURL: LOGO }).setTimestamp();
+    await transcriptChannel.send({ embeds: [transcriptEmbed], files: [attachment] });
+  } catch (e) { console.error('transcript:', e.message); }
+  await removeTicket(channel.id);
+  setTimeout(async () => { try { await channel.delete('Ticket closed'); } catch (e) {} }, 5000);
+  return { ok: true };
+}
+
+// ===== Pricing =====
+async function setupPricing() {
+  try {
+    const channel = await client.channels.fetch(PRICING_CHANNEL_ID);
+    if (!channel) return;
+    await clearBotMessages(channel);
+    const embed = new EmbedBuilder()
+      .setTitle('Scorpion Custom Bypass').setColor(COLOR_LIGHT_BLUE).setThumbnail(LOGO)
+      .setDescription('> Premium external cheat with advanced bypass.\n> ⚡ Fast delivery • 🔒 Safe • 🕐 24/7 Support')
+      .addFields(
+        { name: '💰 Pricing', value: '```\n1 Week    →  €5.00\n1 Month   →  €10.00\nLifetime  →  €30.00\n```', inline: false },
+        { name: '🛡️ Product', value: '> • External Cheat\n> • Advanced bypass\n> • Daily Updates\n> • Easy to use interface\n> • 24/7 Support', inline: false },
+        { name: '👥 Group Deals', value: '```\nDuo    →  €17.50 per person\nTrio   →  €12.50 per person\nSquad  →  €10 per person\n```', inline: false }
+      )
+      .setFooter({ text: 'Scorpion', iconURL: LOGO });
+    await channel.send({ embeds: [embed] });
+  } catch (e) { console.error('setupPricing:', e.message); }
+}
+
+// ===== Rob Run pricing =====
+async function setupRRPriceList() {
+  try {
+    const channel = await client.channels.fetch(RR_PRICING_CHANNEL_ID).catch(() => null);
+    if (!channel) return;
+
+    const embed = new EmbedBuilder()
+      .setTitle('Scorpion Rob Run External')
+      .setColor(COLOR_LIGHT_BLUE)
+      .setThumbnail(LOGO)
+      .addFields(
+        { name: '💰 Pricing', value: '```\n1 Month   →  €5.0\nLifetime  →  €10.-\n```', inline: false }
+      )
+      .setFooter({ text: 'Scorpion', iconURL: LOGO });
+
+    const messageId = (await readGist()).rrPricingMessageId;
+    if (messageId) {
+      const msg = await channel.messages.fetch(messageId).catch(() => null);
+      if (msg && msg.author.id === client.user.id) {
+        await msg.edit({ embeds: [embed] });
+        return;
+      }
+    }
+    await clearBotMessages(channel);
+    const newMsg = await channel.send({ embeds: [embed] });
+    const d = await readGist();
+    d.rrPricingMessageId = newMsg.id;
+    await writeGist(d);
+  } catch (e) { console.error('setupRRPriceList:', e.message); }
+}
+
+// ===== Retrac pricing =====
+async function setupRetracPriceList() {
+  try {
+    const channel = await client.channels.fetch(RETRAC_PRICING_CHANNEL_ID).catch(() => null);
+    if (!channel) return;
+
+    const embed = new EmbedBuilder()
+      .setTitle('Scorpion Retrac External')
+      .setColor(COLOR_LIGHT_BLUE)
+      .setThumbnail(LOGO)
+      .addFields(
+        { name: '💰 Pricing', value: '```\n1 Month   →  €7.50\nLifetime  →  €15.-\n```', inline: false }
+      )
+      .setFooter({ text: 'Scorpion', iconURL: LOGO });
+
+    const messageId = (await readGist()).retracPricingMessageId;
+    if (messageId) {
+      const msg = await channel.messages.fetch(messageId).catch(() => null);
+      if (msg && msg.author.id === client.user.id) {
+        await msg.edit({ embeds: [embed] });
+        return;
+      }
+    }
+    await clearBotMessages(channel);
+    const newMsg = await channel.send({ embeds: [embed] });
+    const d = await readGist();
+    d.retracPricingMessageId = newMsg.id;
+    await writeGist(d);
+  } catch (e) { console.error('setupRetracPriceList:', e.message); }
+}
+
+// ===== CS2 pricing =====
+async function setupCS2PriceList() {
+  try {
+    const channel = await client.channels.fetch(CS2_PRICING_CHANNEL_ID).catch(() => null);
+    if (!channel) return;
+
+    const embed = new EmbedBuilder()
+      .setTitle('Scorpion CS2')
+      .setColor(COLOR_LIGHT_BLUE)
+      .setThumbnail(LOGO)
+      .addFields(
+        { name: '💰 Pricing', value: '```\n1 Month   →  €5.00\nLifetime  →  €10.-\n```', inline: false }
+      )
+      .setFooter({ text: 'Scorpion', iconURL: LOGO });
+
+    const messageId = (await readGist()).cs2PricingMessageId;
+    if (messageId) {
+      const msg = await channel.messages.fetch(messageId).catch(() => null);
+      if (msg && msg.author.id === client.user.id) {
+        await msg.edit({ embeds: [embed] });
+        return;
+      }
+    }
+    await clearBotMessages(channel);
+    const newMsg = await channel.send({ embeds: [embed] });
+    const d = await readGist();
+    d.cs2PricingMessageId = newMsg.id;
+    await writeGist(d);
+  } catch (e) { console.error('setupCS2PriceList:', e.message); }
+}
+
+// ===== Scorpion Spoofer pricing =====
+async function setupSpooferPriceList() {
+  try {
+    const channel = await client.channels.fetch(SPOOFER_PRICING_CHANNEL_ID).catch(() => null);
+    if (!channel) return;
+
+    const embed = new EmbedBuilder()
+      .setTitle('Scorpion Spoofer')
+      .setColor(COLOR_LIGHT_BLUE)
+      .setThumbnail(LOGO)
+      .setDescription('> perm spoofer spoof on every game like fortnite, robrun etc!')
+      .addFields(
+        { name: '💰 Pricing', value: '```\n1 Month   →  €10.00\nLifetime  →  €20.-\n```', inline: false }
+      )
+      .setFooter({ text: 'Scorpion', iconURL: LOGO });
+
+    const messageId = (await readGist()).spooferPricingMessageId;
+    if (messageId) {
+      const msg = await channel.messages.fetch(messageId).catch(() => null);
+      if (msg && msg.author.id === client.user.id) {
+        await msg.edit({ embeds: [embed] });
+        return;
+      }
+    }
+    await clearBotMessages(channel);
+    const newMsg = await channel.send({ embeds: [embed] });
+    const d = await readGist();
+    d.spooferPricingMessageId = newMsg.id;
+    await writeGist(d);
+  } catch (e) { console.error('setupSpooferPriceList:', e.message); }
+}
+
+// ===== Ticket panel =====
+async function setupTicketPanel() {
+  try {
+    const channel = await client.channels.fetch(TICKET_PANEL_CHANNEL_ID);
+    if (!channel) return;
+    await clearBotMessages(channel);
+    const embed = new EmbedBuilder()
+      .setTitle('Tickets').setColor(COLOR_LIGHT_BLUE)
+      .setDescription('Choose a category below to open a ticket.\n\n> ⚡ Fast delivery\n> 🔒 Safe & reliable\n> 🕐 24/7 Support')
+      .setThumbnail(LOGO).setFooter({ text: 'Scorpion', iconURL: LOGO });
+    const menu = new StringSelectMenuBuilder()
+      .setCustomId('ticket_category_select').setPlaceholder('Category...')
+      .addOptions([
+        { label: 'Support', value: 'support', emoji: '🎫' },
+        { label: 'Purchase', value: 'purchase', emoji: '🛒' },
+        { label: 'Bug', value: 'bug', emoji: '⚠️' },
+        // HWID Reset optie in ticket paneel
+        { label: 'HWID Reset', value: 'hwidreset', emoji: '🔄' },
+      ]);
+    const row = new ActionRowBuilder().addComponents(menu);
+    await channel.send({ embeds: [embed], components: [row] });
+  } catch (e) { console.error('setupTicketPanel:', e.message); }
+}
+
+// ===== Ticket storage =====
+const getTickets = async () => (await readGist()).tickets;
+async function saveTickets(t) { const d = await readGist(); d.tickets = t; await writeGist(d); }
+async function addTicket(channelId, userId, categoryKey, extra = {}) {
+  const t = await getTickets();
+  t[channelId] = { userId, categorie: categoryKey, gestart: Date.now(), extraUsers: [], ...extra };
+  await saveTickets(t);
+}
+async function removeTicket(channelId) {
+  const t = await getTickets();
+  delete t[channelId];
+  await saveTickets(t);
+}
+const getNotLegitTickets = async () => (await readGist()).notlegitTickets;
+async function saveNotLegitTickets(n) { const d = await readGist(); d.notlegitTickets = n; await writeGist(d); }
+async function setNotLegitStatus(channelId, status) {
+  const n = await getNotLegitTickets();
+  if (n[channelId]) { n[channelId].status = status; n[channelId].updatedAt = Date.now(); await saveNotLegitTickets(n); }
+}
+
+// ===== HWID reset verzoeken =====
+const getHwidResetRequests = async () => (await readGist()).hwidResetRequests || [];
+async function saveHwidResetRequests(list) { const d = await readGist(); d.hwidResetRequests = list; await writeGist(d); }
+async function addHwidResetRequest(entry) {
+  const list = await getHwidResetRequests();
+  list.push(entry);
+  if (list.length > 500) list.splice(0, list.length - 500);
+  await saveHwidResetRequests(list);
+}
+
+// ===== Helpers =====
+function stars(n) { return '⭐'.repeat(n) + '☆'.repeat(5 - n); }
+function notLegitReviewRow() {
+  return new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId('notlegit_positive').setLabel('Positive').setEmoji('✅').setStyle(ButtonStyle.Success),
+    new ButtonBuilder().setCustomId('notlegit_false').setLabel('False').setEmoji('❌').setStyle(ButtonStyle.Danger)
+  );
+}
+
+// ===== Create ticket helper =====
+async function createTicket(guild, user, categoryKey, extraData = {}) {
+  const cat = TICKET_CATEGORIES[categoryKey];
+  if (!cat) throw new Error('Unknown category');
+  const tickets = await getTickets();
+  if (Object.values(tickets).find(t => t.userId === user.id)) throw new Error('You already have an open ticket.');
+
+  const channelName = `${cat.prefix}-${user.username}`.toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 90);
+  const ticketChannel = await guild.channels.create({
+    name: channelName, type: ChannelType.GuildText, parent: cat.categoryId,
+    permissionOverwrites: [
+      { id: guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel] },
+      { id: user.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.AttachFiles] },
+      { id: TICKET_SUPPORT_ROLE_ID, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.ManageMessages] },
+      { id: TICKET_TAG_ROLE_ID, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.AttachFiles] },
+      { id: client.user.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ManageChannels, PermissionFlagsBits.ReadMessageHistory] },
+    ],
+    topic: `Ticket from ${user.tag} — ${cat.name}`,
+  });
+
+  await addTicket(ticketChannel.id, user.id, categoryKey, extraData);
+
+  const embed = new EmbedBuilder()
+    .setTitle(cat.name).setColor(cat.color)
+    .setDescription(categoryKey === 'hwidreset'
+      ? `<@${user.id}> requested an HWID reset. Staff: run \`/keyreset <key>\` in this ticket.`
+      : `<@${user.id}> — describe your question below.`)
+    .setFooter({ text: 'Scorpion', iconURL: LOGO }).setTimestamp();
+
+  if (extraData.hwidKey) {
+    embed.addFields({ name: 'License key', value: '`' + extraData.hwidKey + '`', inline: false });
+  }
+  if (extraData.productName) {
+    embed.addFields(
+      { name: 'Product', value: extraData.productName, inline: true },
+      { name: 'Plan', value: extraData.plan || '?', inline: true },
+      { name: 'Payment', value: extraData.paymentName || '?', inline: true }
+    );
+  }
+  if (extraData.question) {
+    embed.addFields({ name: 'Question', value: extraData.question, inline: false });
+  }
+
+  // Sluitknop; voor HWID-resets voert staff /keyreset in dit ticket uit.
+  const closeRow = new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId('ticket_close').setLabel('Close').setEmoji('🔒').setStyle(ButtonStyle.Danger)
+  );
+  await ticketChannel.send({ content: `<@${user.id}> <@&${TICKET_TAG_ROLE_ID}>`, embeds: [embed], components: [closeRow] });
+  return ticketChannel;
+}
+
+// ===== Command logging =====
+// Every slash command is recorded here, including denied ones. Keys in options are masked.
+const COMMAND_LOG_CHANNEL_ID = process.env.COMMAND_LOG_CHANNEL_ID || '1555729409535774833';
+
+function commandOptionsText(i) {
+  try {
+    const data = (i.options && i.options.data) || [];
+    if (!data.length) return 'none';
+    return data.map(opt => {
+      let value = opt.value;
+      if (opt.user) value = '@' + opt.user.username;
+      else if (opt.channel) value = '#' + opt.channel.name;
+      else if (opt.role) value = '@' + opt.role.name;
+      return '`' + opt.name + '`: ' + String(value);
+    }).join(' · ');
+  } catch (e) { return 'n/a'; }
+}
+
+async function logCommand(i) {
+  try {
+    const channel = await client.channels.fetch(COMMAND_LOG_CHANNEL_ID).catch(function () { return null; });
+    if (!channel || !channel.isTextBased()) return;
+    const embed = new EmbedBuilder()
+      .setTitle('⌨️ Command used')
+      .setColor(COLOR_LIGHT_BLUE)
+      .addFields(
+        { name: 'Command', value: '`/' + i.commandName + '`', inline: true },
+        { name: 'User', value: '<@' + i.user.id + '> · ' + i.user.username, inline: true },
+        { name: 'Options', value: commandOptionsText(i).slice(0, 1024) || 'none', inline: false },
+        { name: 'Channel', value: i.channelId ? '<#' + i.channelId + '>' : 'DM', inline: true },
+        { name: 'Server', value: i.guild ? i.guild.name : 'DM', inline: true }
+      )
+      .setFooter({ text: 'Scorpion · ' + i.user.id, iconURL: LOGO })
+      .setTimestamp();
+    await channel.send({ embeds: [embed] });
+  } catch (e) { console.error('logCommand:', e && e.message); }
+}
+
+// ===== Interaction handler =====
+client.on('interactionCreate', async (i) => {
+  if (i.isAutocomplete()) {
+    try {
+      const focused = String(i.options.getFocused() || '').toLowerCase();
+      const products = await getProducts();
+      const filtered = Object.keys(products)
+        .filter(p => p.toLowerCase().includes(focused))
+        .slice(0, 25)
+        .map(p => ({ name: p, value: p }));
+      await i.respond(filtered);
+    } catch (e) { try { await i.respond([]); } catch (_) {} }
+    return;
+  }
+
+  if (i.isChatInputCommand()) logCommand(i).catch(function () {});
+
+  // ===== /namechange =====
+  if (i.isChatInputCommand() && i.commandName === 'namechange') {
+    await i.deferReply({ ephemeral: true });
+    const key = keyApi.normalizeKey(i.options.getString('key'));
+    const name = String(i.options.getString('name') || '').trim().slice(0, 64);
+    if (!name) return i.editReply({ content: '⚠️ Name cannot be empty.' });
+    try {
+      const d = await readGist();
+      if (!d.keys || !d.keys[key]) return i.editReply({ content: '⚠️ Unknown key.' });
+      d.keys[key].username = name;
+      await writeGist(d);
+      await i.editReply({ content: '✅ Name saved for `' + key + '`: **' + name + '**. It will show when the loader opens.' });
+    } catch (e) { await i.editReply({ content: '❌ Error: ' + e.message }); }
+    return;
+  }
+
+  // ===== License keys =====
+  if (await keyApi.handleInteraction(i)) {
+    // Refresh the key overview right away after an admin key command.
+    if (['fivemgen', 'rrgen', 'retracgen', 'cs2gen', 'premgen', 'robloxgen', 'spoofergen', 'fivemv2gen', 'keyreset', 'keyrevoke', 'pause', 'extend', 'shorten'].indexOf(i.commandName) !== -1) {
+      updateKeyOverview().catch(() => {});
+    }
+    return;
+  }
+
+  // ===== /purchase =====
+  if (i.isChatInputCommand() && i.commandName === 'purchase') {
+    if (!i.member.roles.cache.has(PURCHASE_ROLE_ID)) return i.reply({ content: `You need the <@&${PURCHASE_ROLE_ID}> role.`, ephemeral: true });
+    await i.deferReply();
+    const targetUser = i.options.getUser('user');
+    const productName = i.options.getString('product');
+    const plan = i.options.getString('plan');
+    const key = i.options.getString('key');
+
+    const products = await getProducts();
+    const productData = products[productName];
+    if (!productData) return i.editReply({ content: `⚠️ Product **${productName}** not found. Add it in <#${PRODUCT_PANEL_CHANNEL_ID}>.` });
+    if (plan === '1 week' && hasLimitedPlans(productName)) {
+      const label = isRetracProduct(productName) ? 'Retrac'
+        : isCs2Product(productName) ? 'CS2' : 'Rob Run';
+      return i.editReply({ content: '⚠️ ' + label + ' heeft alleen **1 month** en **lifetime**.' });
+    }
+
+    const duration = planDurationMs(plan);
+    if (duration === undefined) return i.editReply({ content: 'Unknown plan.' });
+
+    try {
+      const guild = await client.guilds.fetch(GUILD_ID);
+      const member = await guild.members.fetch(targetUser.id);
+      const roleId = productData.roleId;
+      if (roleId) await member.roles.add(roleId, `Purchase: ${productName} (${plan})`).catch(() => {});
+      await member.roles.add(CUSTOMER_ROLE_ID, `Purchase: ${productName} (${plan})`).catch(() => {});
+      // Make the delivered key usable by the auth API (HWID binds on first login).
+      await keyApi.registerKey(key, plan, i.user.id).catch(() => {});
+      const { endTime } = await addPurchase(targetUser.id, productName, plan, key, roleId);
+      await updateOverview();
+      const planText = plan === 'lifetime' ? 'Lifetime' : plan;
+      const embed = new EmbedBuilder()
+        .setTitle('Purchase Completed').setColor(COLOR_LIGHT_BLUE).setThumbnail(LOGO)
+        .setDescription(`Thanks for your purchase, <@${targetUser.id}>!\n\nYour plan is active and your key is shown below.`)
+        .addFields(
+          { name: 'Customer', value: `<@${targetUser.id}>`, inline: true },
+          { name: 'Product', value: productName, inline: true },
+          { name: 'Plan', value: planText, inline: true },
+          { name: 'Duration', value: formatDuration(duration), inline: true },
+          { name: 'Product Role', value: roleId ? `<@&${roleId}>` : 'None', inline: true },
+          { name: 'Customer Role', value: `<@&${CUSTOMER_ROLE_ID}>`, inline: true },
+          { name: 'Key', value: `\`\`\`${key}\`\`\``, inline: false },
+          { name: 'Expires', value: endTime === null ? 'Never (Lifetime)' : `<t:${Math.floor(endTime/1000)}:F> (<t:${Math.floor(endTime/1000)}:R>)`, inline: false }
+        )
+        .setFooter({ text: 'Scorpion', iconURL: LOGO }).setTimestamp();
+      await i.editReply({ embeds: [embed] });
+      try {
+        const dmEmbed = new EmbedBuilder()
+          .setTitle('Thank you for your purchase!').setColor(COLOR_LIGHT_BLUE).setThumbnail(LOGO)
+          .setDescription(`Hey <@${targetUser.id}>,\n\nThanks for purchasing the **${planText} Plan** for **${productName}**!\n\nHere is your key:\n\`\`\`${key}\`\`\`\nKeep it safe! 💙`)
+          .setFooter({ text: 'Scorpion', iconURL: LOGO }).setTimestamp();
+        await targetUser.send({ embeds: [dmEmbed] });
+      } catch (e) {}
+    } catch (e) { await i.editReply({ content: `Error: ${e.message}` }); }
+    return;
+  }
+
+  // ===== /delivered =====
+  if (i.isChatInputCommand() && i.commandName === 'delivered') {
+    if (!i.member.roles.cache.has(TICKET_SUPPORT_ROLE_ID)) return i.reply({ content: `You need the <@&${TICKET_SUPPORT_ROLE_ID}> role.`, ephemeral: true });
+    const tickets = await getTickets();
+    const ticket = tickets[i.channelId];
+    if (!ticket) return i.reply({ content: '⚠️ This is not an active ticket.', ephemeral: true });
+    if (ticket.categorie !== 'purchase') return i.reply({ content: '⚠️ This command only works in purchase tickets.', ephemeral: true });
+
+    await i.deferReply();
+    try {
+      const guild = await client.guilds.fetch(GUILD_ID);
+      const customerId = ticket.userId;
+      const member = await guild.members.fetch(customerId).catch(() => null);
+      if (member && !member.roles.cache.has(CUSTOMER_ROLE_ID)) {
+        await member.roles.add(CUSTOMER_ROLE_ID, 'Purchase delivered').catch(() => {});
+      }
+
+      const confirmEmbed = new EmbedBuilder()
+        .setTitle('📦 Did you receive your delivery?')
+        .setColor(COLOR_LIGHT_BLUE)
+        .setThumbnail(LOGO)
+        .setDescription(
+          `<@${customerId}>, please confirm if you have successfully received your delivery.\n\n` +
+          `If you click **Yes**, a review will be automatically posted in <#${REVIEW_CHANNEL_ID}>.`
+        )
+        .setFooter({ text: 'Scorpion', iconURL: LOGO })
+        .setTimestamp();
+
+      const confirmRow = new ActionRowBuilder().addComponents(
+        new ButtonBuilder()
+          .setCustomId(`confirm_delivery_${customerId}_${ticket.productName || 'unknown'}_${ticket.plan || 'unknown'}`)
+          .setLabel('Yes').setEmoji('✅').setStyle(ButtonStyle.Success)
+      );
+
+      await i.channel.send({ embeds: [confirmEmbed], components: [confirmRow] });
+      await i.editReply({ content: '✅ Delivery confirmation sent to the customer.' });
+    } catch (e) { await i.editReply({ content: `❌ Error: ${e.message}` }); }
+    return;
+  }
+
+  // ===== /removelicense =====
+  if (i.isChatInputCommand() && i.commandName === 'removelicense') {
+    if (!i.member.roles.cache.has(PURCHASE_ROLE_ID)) return i.reply({ content: `You need the <@&${PURCHASE_ROLE_ID}> role.`, ephemeral: true });
+    await i.deferReply();
+    const targetUser = i.options.getUser('user');
+    const productName = i.options.getString('product');
+    try {
+      const guild = await client.guilds.fetch(GUILD_ID);
+      const member = await guild.members.fetch(targetUser.id);
+      const existing = await removePurchase(targetUser.id, productName || null);
+      if (!existing || existing.length === 0) return i.editReply({ content: `⚠️ <@${targetUser.id}> has no active license${productName ? ` for **${productName}**` : ''}.` });
+      let rolesRemoved = 0;
+      for (const p of existing) {
+        if (p.roleId && member.roles.cache.has(p.roleId)) {
+          const stillHas = (await getPurchases()).some(o => o.userId === targetUser.id && o.productName === p.productName);
+          if (!stillHas) { await member.roles.remove(p.roleId, 'License removed').catch(() => {}); rolesRemoved++; }
+        }
+      }
+      const remaining = (await getPurchases()).filter(p => p.userId === targetUser.id);
+      if (remaining.length === 0 && member.roles.cache.has(CUSTOMER_ROLE_ID)) {
+        await member.roles.remove(CUSTOMER_ROLE_ID, 'No active purchases').catch(() => {});
+      }
+      await updateOverview();
+      const embed = new EmbedBuilder().setTitle('License Removed').setColor(COLOR_RED).setThumbnail(LOGO)
+        .addFields(
+          { name: 'Customer', value: `<@${targetUser.id}>`, inline: true },
+          { name: 'Products removed', value: existing.map(e => e.productName).join(', '), inline: false },
+          { name: 'Roles removed', value: `${rolesRemoved}`, inline: true }
+        ).setFooter({ text: 'Scorpion', iconURL: LOGO }).setTimestamp();
+      await i.editReply({ embeds: [embed] });
+    } catch (e) { await i.editReply({ content: `Error: ${e.message}` }); }
+    return;
+  }
+
+  // ===== /suggestie =====
+  if (i.isChatInputCommand() && i.commandName === 'suggestie') {
+    await i.deferReply({ ephemeral: true });
+    const text = i.options.getString('tekst');
+    try {
+      const channel = await client.channels.fetch(SUGGESTIE_CHANNEL_ID);
+      const placeholder = new EmbedBuilder().setTitle('New Suggestion').setColor(COLOR_LIGHT_BLUE).setThumbnail(LOGO).setDescription('Loading...').setFooter({ text: 'Scorpion', iconURL: LOGO }).setTimestamp();
+      const msg = await channel.send({ embeds: [placeholder] });
+      const suggestions = await getSuggestions();
+      suggestions[msg.id] = { tekst: text, auteurId: i.user.id, approve: [], reject: [], gestart: Date.now() };
+      await saveSuggestions(suggestions);
+      const s = suggestions[msg.id];
+      await msg.edit({ embeds: [buildSuggestionEmbed(s)], components: [buildSuggestionRow(msg.id, s)] });
+      await i.editReply({ content: `Your suggestion has been posted in <#${SUGGESTIE_CHANNEL_ID}>.` });
+    } catch (e) { await i.editReply({ content: `Error: ${e.message}` }); }
+    return;
+  }
+
+  // ===== /refresh =====
+  if (i.isChatInputCommand() && i.commandName === 'refresh') {
+    if (!i.member.roles.cache.has(PURCHASE_ROLE_ID)) return i.reply({ content: `You need the <@&${PURCHASE_ROLE_ID}> role.`, ephemeral: true });
+    await i.deferReply({ ephemeral: true });
+    try {
+      await restartOverview();
+      await i.editReply({ content: `Overview refreshed in <#${PURCHASE_LOG_CHANNEL_ID}>.` });
+    } catch (e) { await i.editReply({ content: `Error: ${e.message}` }); }
+    return;
+  }
+
+  // ===== /pulleveryone =====
+  // Adds everyone who authorized with the bot (guilds.join token) to this server.
+  if (i.isChatInputCommand() && i.commandName === 'pulleveryone') {
+    if (!KEY_ADMIN_IDS.has(i.user.id)) return i.reply({ content: 'Owners only.', ephemeral: true });
+    await i.deferReply({ ephemeral: true });
+
+    const targetGuild = i.guild;
+    await targetGuild.members.fetch().catch(function () {});
+    const data = await readGist().catch(function () { return null; });
+    const tokens = (data && data.joinTokens) || {};
+    const ids = Object.keys(tokens);
+    if (!ids.length) return i.editReply({ content: '⚠️ No stored authorizations. Have people verify on the site first.' });
+
+    let added = 0, already = 0, failed = 0;
+    const failedIds = [];
+    for (const uid of ids) {
+      if (targetGuild.members.cache.has(uid)) { already++; continue; }
+      const rec = tokens[uid] || {};
+      let access = rec.access;
+      if (rec.refresh) {
+        try {
+          const fresh = await discordFetch('/oauth2/token', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: new URLSearchParams({
+              client_id: CLIENT_ID,
+              client_secret: CLIENT_SECRET,
+              grant_type: 'refresh_token',
+              refresh_token: rec.refresh,
+            }).toString(),
+          });
+          access = fresh.access_token;
+          if (fresh.refresh_token && fresh.refresh_token !== rec.refresh) {
+            const d = await readGist();
+            d.joinTokens[uid] = { refresh: fresh.refresh_token, access: fresh.access_token, saved: Date.now() };
+            await writeGist(d);
+          }
+        } catch (e) { access = null; }
+      }
+      if (!access) { failed++; failedIds.push(uid); continue; }
+      try {
+        await discordFetch('/guilds/' + targetGuild.id + '/members/' + uid, {
+          method: 'PUT',
+          headers: { Authorization: 'Bot ' + TOKEN, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ access_token: access }),
+        });
+        added++;
+      } catch (e) { failed++; failedIds.push(uid); }
+      if ((added + already + failed) % 5 === 0) await new Promise(function (r) { setTimeout(r, 700); });
+    }
+
+    // People whose token expired get a nudge with an invite + re-authorize link.
+    if (failedIds.length) {
+      const invite = await i.channel.createInvite({ maxAge: 0, maxUses: 0, temporary: false }).catch(function () { return null; });
+      const authLink = PUBLIC_URL ? PUBLIC_URL + '/oauth/start?flow=verify' : '';
+      for (const uid of failedIds) {
+        try {
+          const user = await client.users.fetch(uid);
+          const lines = ['You were invited to **' + targetGuild.name + '**.'];
+          if (invite) lines.push('[Join the server](' + invite.url + ')');
+          if (authLink) lines.push('[Authorize so I can add you next time](' + authLink + ')');
+          await user.send({ content: lines.join('\n') });
+        } catch (e) {}
+      }
+    }
+
+    await i.editReply({
+      content: '✅ Added **' + added + '** to **' + targetGuild.name + '**. ' +
+        (already ? already + ' already there. ' : '') +
+        (failed ? failed + ' failed — they got an invite/re-authorize DM.' : ''),
+    });
+    return;
+  }
+
+  // ===== /removekruis =====
+  if (i.isChatInputCommand() && i.commandName === 'removekruis') {
+    if (!i.member.roles.cache.has(PURCHASE_ROLE_ID)) return i.reply({ content: `You need the <@&${PURCHASE_ROLE_ID}> role.`, ephemeral: true });
+    await i.deferReply();
+    const amount = i.options.getInteger('aantal');
+    try {
+      const votes = await getLegitVotes();
+      if (votes.reject.length === 0) return i.editReply({ content: '⚠️ No crosses to remove.' });
+      const toRemove = Math.min(amount, votes.reject.length);
+      votes.reject.splice(votes.reject.length - toRemove, toRemove);
+      await saveLegitVotes(votes);
+      await refreshLegitPoll();
+      await i.editReply({ content: `✅ Removed **${toRemove}** ❌ vote(s).` });
+      await logVote(i.user.id, 'reject', `removed ${toRemove} crosses`);
+    } catch (e) { await i.editReply({ content: `Error: ${e.message}` }); }
+    return;
+  }
+
+  // ===== /giveaway =====
+  if (i.isChatInputCommand() && i.commandName === 'giveaway') {
+    if (!i.member.roles.cache.has(TICKET_SUPPORT_ROLE_ID)) return i.reply({ content: `You need the <@&${TICKET_SUPPORT_ROLE_ID}> role.`, ephemeral: true });
+    await i.deferReply();
+    const winners = i.options.getInteger('winners');
+    const item = i.options.getString('item');
+    const durationMs = parseDuration(i.options.getString('time'));
+    if (!durationMs || durationMs < 10000) return i.editReply({ content: '⚠️ Invalid time (min 10s).' });
+    if (durationMs > 30 * 86400000) return i.editReply({ content: '⚠️ Max 30 days.' });
+    try {
+      const endTime = Date.now() + durationMs;
+      const giveaways = await getGiveaways();
+      const data = { item, winners, eindTijd: endTime, gestart: Date.now(), kanaalId: i.channelId, hostId: i.user.id, hostTag: i.user.username };
+      const msg = await i.channel.send({ embeds: [buildGiveawayEmbed(data)] });
+      await msg.react('🎉');
+      data.messageId = msg.id;
+      giveaways[msg.id] = data;
+      await saveGiveaways(giveaways);
+      setTimeout(() => endGiveaway(msg.id, i.channelId), durationMs);
+      await i.editReply({ content: `✅ Giveaway started! Ends <t:${Math.floor(endTime/1000)}:R>.` });
+    } catch (e) { await i.editReply({ content: `Error: ${e.message}` }); }
+    return;
+  }
+
+  // ===== /reroll =====
+  if (i.isChatInputCommand() && i.commandName === 'reroll') {
+    if (!i.member.roles.cache.has(TICKET_SUPPORT_ROLE_ID)) return i.reply({ content: `You need the <@&${TICKET_SUPPORT_ROLE_ID}> role.`, ephemeral: true });
+    await i.deferReply();
+    const amount = i.options.getInteger('winners');
+    try {
+      const last = await getLastGiveaways();
+      const info = last[i.channelId];
+      if (!info) return i.editReply({ content: '⚠️ No ended giveaway in this channel.' });
+      const channel = await client.channels.fetch(i.channelId);
+      const msg = await channel.messages.fetch(info.messageId).catch(() => null);
+      if (!msg) return i.editReply({ content: '⚠️ Original message not found.' });
+      const { winners, totalParticipants } = await pickWinners(msg, amount);
+      if (totalParticipants === 0) return i.editReply({ content: '⚠️ No participants.' });
+      const g = { item: info.item, winners: amount };
+      await msg.edit({ embeds: [buildGiveawayEndedEmbed(g, winners, true)] }).catch(() => {});
+      if (winners.length > 0) {
+        await channel.send({ content: `🎉 **Reroll!** Congratulations ${winners.map(id => `<@${id}>`).join(', ')}! You won **${info.item}**!` }).catch(() => {});
+      }
+      await i.editReply({ content: `✅ Rerolled (${winners.length} winners).` });
+    } catch (e) { await i.editReply({ content: `Error: ${e.message}` }); }
+    return;
+  }
+
+  // ===== /addeveryone =====
+  if (i.isChatInputCommand() && i.commandName === 'addeveryone') {
+    if (!KEY_ADMIN_IDS.has(i.user.id)) return i.reply({ content: 'Owners only.', ephemeral: true });
+    await i.deferReply({ ephemeral: true });
+    const targetId = String(i.options.getString('server') || i.guildId || '').trim();
+    if (!/^\d{15,25}$/.test(targetId)) return i.editReply({ content: '⚠️ No target server.' });
+    const targetGuild = await client.guilds.fetch(targetId).catch(() => null);
+    if (!targetGuild) return i.editReply({ content: '❌ Bot is not in that server. Invite it first.' });
+    await targetGuild.members.fetch().catch(() => {});
+
+    const data = await readGist().catch(() => null);
+    const tokens = (data && data.joinTokens) || {};
+    const ids = Object.keys(tokens);
+    if (!ids.length) return i.editReply({ content: '⚠️ No stored authorizations. Have people verify on the site first.' });
+
+    let added = 0;
+    let already = 0;
+    let failed = 0;
+    for (const uid of ids) {
+      if (targetGuild.members.cache.has(uid)) { already++; continue; }
+      const rec = tokens[uid] || {};
+      let access = rec.access;
+      if (rec.refresh) {
+        try {
+          const fresh = await discordFetch('/oauth2/token', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: new URLSearchParams({
+              client_id: CLIENT_ID,
+              client_secret: CLIENT_SECRET,
+              grant_type: 'refresh_token',
+              refresh_token: rec.refresh,
+            }).toString(),
+          });
+          access = fresh.access_token;
+          if (fresh.refresh_token && fresh.refresh_token !== rec.refresh) {
+            const d = await readGist();
+            d.joinTokens[uid] = { refresh: fresh.refresh_token, access: fresh.access_token, saved: Date.now() };
+            await writeGist(d);
+          }
+        } catch (e) { access = null; }
+      }
+      if (!access) { failed++; continue; }
+      try {
+        await discordFetch('/guilds/' + targetId + '/members/' + uid, {
+          method: 'PUT',
+          headers: { Authorization: 'Bot ' + TOKEN, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ access_token: access }),
+        });
+        added++;
+      } catch (e) { failed++; }
+      if ((added + already + failed) % 5 === 0) await new Promise(function (r) { setTimeout(r, 700); });
+    }
+    await i.editReply({
+      content: '✅ Added **' + added + '** to **' + targetGuild.name + '**. ' +
+        (already ? already + ' already there. ' : '') +
+        (failed ? failed + ' failed — they need to authorize again.' : ''),
+    });
+    return;
+  }
+
+  // ===== /clear =====
+  if (i.isChatInputCommand() && i.commandName === 'clear') {
+    if (!i.member.roles.cache.has(TICKET_SUPPORT_ROLE_ID)) return i.reply({ content: `You need the <@&${TICKET_SUPPORT_ROLE_ID}> role.`, ephemeral: true });
+    await i.deferReply({ ephemeral: true });
+    const amount = i.options.getInteger('amount');
+    try {
+      const deleted = await i.channel.bulkDelete(amount, true);
+      await i.editReply({ content: `✅ Deleted **${deleted.size}** messages.` });
+    } catch (e) { await i.editReply({ content: `Error: ${e.message}` }); }
+    return;
+  }
+
+  // ===== /ban =====
+  if (i.isChatInputCommand() && i.commandName === 'ban') {
+    if (!i.member.roles.cache.has(TICKET_SUPPORT_ROLE_ID)) return i.reply({ content: `You need the <@&${TICKET_SUPPORT_ROLE_ID}> role.`, ephemeral: true });
+    await i.deferReply();
+    const targetUser = i.options.getUser('user');
+    const durationStr = i.options.getString('duration');
+    const reason = i.options.getString('reason') || 'No reason provided';
+    let durationMs = null;
+    if (durationStr) {
+      durationMs = parseDuration(durationStr);
+      if (!durationMs) return i.editReply({ content: '⚠️ Invalid duration.' });
+      if (durationMs < 60000) return i.editReply({ content: '⚠️ Min 1 minute.' });
+      if (durationMs > 365 * 86400000) return i.editReply({ content: '⚠️ Max 1 year.' });
+    }
+    try {
+      const guild = await client.guilds.fetch(GUILD_ID);
+      const existingBan = await guild.bans.fetch(targetUser.id).catch(() => null);
+      if (existingBan) return i.editReply({ content: `⚠️ <@${targetUser.id}> is already banned.` });
+      try {
+        await targetUser.send({ embeds: [new EmbedBuilder().setTitle('You have been banned').setColor(COLOR_RED).setThumbnail(LOGO)
+          .addFields(
+            { name: 'Server', value: 'Scorpion', inline: true },
+            { name: 'Duration', value: durationMs ? formatShortDuration(durationMs) : 'Permanent', inline: true },
+            { name: 'Reason', value: reason, inline: false }
+          ).setFooter({ text: 'Scorpion', iconURL: LOGO }).setTimestamp()] });
+      } catch (e) {}
+      await guild.bans.create(targetUser.id, { reason: `${reason} | by ${i.user.tag}` });
+      if (durationMs) await addTemporaryBan(targetUser.id, GUILD_ID, Date.now() + durationMs);
+      try {
+        const log = await client.channels.fetch(BAN_LOG_CHANNEL_ID);
+        if (log) await log.send({ embeds: [new EmbedBuilder().setColor(COLOR_RED).setTitle('🔨 Ban')
+          .setThumbnail(targetUser.displayAvatarURL())
+          .addFields(
+            { name: 'User', value: `${targetUser.tag} (<@${targetUser.id}>)`, inline: false },
+            { name: 'Moderator', value: `<@${i.user.id}>`, inline: true },
+            { name: 'Duration', value: durationMs ? formatShortDuration(durationMs) : 'Permanent', inline: true },
+            { name: 'Reason', value: reason, inline: false }
+          ).setFooter({ text: 'Scorpion', iconURL: LOGO }).setTimestamp()] });
+      } catch (e) {}
+      await i.editReply({ content: `✅ Banned <@${targetUser.id}>${durationMs ? ` for ${formatShortDuration(durationMs)}` : ' permanently'}.` });
+    } catch (e) { await i.editReply({ content: `Error: ${e.message}` }); }
+    return;
+  }
+
+  // ===== /unban =====
+  if (i.isChatInputCommand() && i.commandName === 'unban') {
+    if (!i.member.roles.cache.has(TICKET_SUPPORT_ROLE_ID)) return i.reply({ content: `You need the <@&${TICKET_SUPPORT_ROLE_ID}> role.`, ephemeral: true });
+    await i.deferReply();
+    const userId = i.options.getString('user_id').trim();
+    const reason = i.options.getString('reason') || 'No reason provided';
+    if (!/^\d{17,20}$/.test(userId)) return i.editReply({ content: '⚠️ Invalid Discord ID.' });
+    try {
+      const guild = await client.guilds.fetch(GUILD_ID);
+      const existingBan = await guild.bans.fetch(userId).catch(() => null);
+      if (!existingBan) return i.editReply({ content: `⚠️ User \`${userId}\` is not banned.` });
+      await guild.bans.remove(userId, `${reason} | by ${i.user.tag}`);
+      await removeBanRecord(userId, GUILD_ID);
+      try {
+        const log = await client.channels.fetch(BAN_LOG_CHANNEL_ID);
+        if (log) await log.send({ embeds: [new EmbedBuilder().setColor(COLOR_LIGHT_BLUE).setTitle('🔓 Unban')
+          .addFields(
+            { name: 'User', value: `${existingBan.user.tag} (<@${userId}>)`, inline: false },
+            { name: 'Moderator', value: `<@${i.user.id}>`, inline: true },
+            { name: 'Reason', value: reason, inline: false }
+          ).setFooter({ text: 'Scorpion', iconURL: LOGO }).setTimestamp()] });
+      } catch (e) {}
+      await i.editReply({ content: `✅ Unbanned ${existingBan.user.tag}.` });
+    } catch (e) { await i.editReply({ content: `Error: ${e.message}` }); }
+    return;
+  }
+
+  // ===== /add =====
+  if (i.isChatInputCommand() && i.commandName === 'add') {
+    if (!i.member.roles.cache.has(TICKET_SUPPORT_ROLE_ID)) return i.reply({ content: `You need the <@&${TICKET_SUPPORT_ROLE_ID}> role.`, ephemeral: true });
+    await i.deferReply({ ephemeral: true });
+    const tickets = await getTickets();
+    const ticket = tickets[i.channelId];
+    if (!ticket) return i.editReply({ content: 'Not an active ticket.' });
+    const targetUser = i.options.getUser('user');
+    try {
+      await i.channel.permissionOverwrites.edit(targetUser.id, { ViewChannel: true, SendMessages: true, ReadMessageHistory: true, AttachFiles: true });
+      if (!ticket.extraUsers) ticket.extraUsers = [];
+      if (!ticket.extraUsers.includes(targetUser.id)) ticket.extraUsers.push(targetUser.id);
+      await saveTickets(tickets);
+      await i.channel.send({ content: `➕ <@${targetUser.id}> added by <@${i.user.id}>.` });
+      await i.editReply({ content: `✅ Added <@${targetUser.id}>.` });
+    } catch (e) { await i.editReply({ content: `Error: ${e.message}` }); }
+    return;
+  }
+
+  // ===== /remove =====
+  if (i.isChatInputCommand() && i.commandName === 'remove') {
+    if (!i.member.roles.cache.has(TICKET_SUPPORT_ROLE_ID)) return i.reply({ content: `You need the <@&${TICKET_SUPPORT_ROLE_ID}> role.`, ephemeral: true });
+    await i.deferReply({ ephemeral: true });
+    const tickets = await getTickets();
+    const ticket = tickets[i.channelId];
+    if (!ticket) return i.editReply({ content: 'Not an active ticket.' });
+    const targetUser = i.options.getUser('user');
+    if (targetUser.id === ticket.userId) return i.editReply({ content: '⚠️ Cannot remove the ticket owner. Use `/close`.' });
+    try {
+      await i.channel.permissionOverwrites.delete(targetUser.id);
+      if (ticket.extraUsers) ticket.extraUsers = ticket.extraUsers.filter(id => id !== targetUser.id);
+      await saveTickets(tickets);
+      await i.channel.send({ content: `➖ <@${targetUser.id}> removed by <@${i.user.id}>.` });
+      await i.editReply({ content: `✅ Removed <@${targetUser.id}>.` });
+    } catch (e) { await i.editReply({ content: `Error: ${e.message}` }); }
+    return;
+  }
+
+  // ===== /close =====
+  if (i.isChatInputCommand() && i.commandName === 'close') {
+    if (!i.member.roles.cache.has(TICKET_SUPPORT_ROLE_ID)) return i.reply({ content: `You need the <@&${TICKET_SUPPORT_ROLE_ID}> role.`, ephemeral: true });
+    const tickets = await getTickets();
+    if (!tickets[i.channelId]) return i.reply({ content: 'Not an active ticket.', ephemeral: true });
+    await i.reply({ content: '🔒 Closing ticket...' });
+    await closeTicket(i.channel, i.user.id);
+    return;
+  }
+
+  // ===== /rename =====
+  if (i.isChatInputCommand() && i.commandName === 'rename') {
+    if (!i.member.roles.cache.has(TICKET_SUPPORT_ROLE_ID)) return i.reply({ content: `You need the <@&${TICKET_SUPPORT_ROLE_ID}> role.`, ephemeral: true });
+    await i.deferReply({ ephemeral: true });
+    const tickets = await getTickets();
+    if (!tickets[i.channelId]) return i.editReply({ content: 'Not an active ticket.' });
+    const newName = i.options.getString('name').toLowerCase().replace(/[^a-z0-9-]/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '').slice(0, 100);
+    if (!newName) return i.editReply({ content: '⚠️ Invalid name.' });
+    try { await i.channel.setName(newName); await i.editReply({ content: `✅ Renamed to \`${newName}\`.` }); }
+    catch (e) { await i.editReply({ content: `Error: ${e.message}` }); }
+    return;
+  }
+
+  // ===== Select menus =====
+  if (i.isStringSelectMenu()) {
+    if (i.customId === 'ticket_category_select') {
+      const choice = i.values[0];
+
+      if (choice === 'purchase') {
+        await i.deferReply({ ephemeral: true });
+        const products = await getProducts();
+        const productNames = Object.keys(products);
+        if (productNames.length === 0) return i.editReply({ content: '⚠️ No products available. Please contact staff.' });
+        pendingPurchases.set(i.user.id, { productName: null, plan: null, payment: null });
+        const menu = new StringSelectMenuBuilder()
+          .setCustomId('purchase_product_select')
+          .setPlaceholder('Select a product')
+          .addOptions(productNames.slice(0, 25).map(p => ({ label: p, value: p })));
+        return i.editReply({
+          embeds: [new EmbedBuilder().setTitle('🛒 Purchase').setDescription('Which product do you want to buy?').setColor(COLOR_LIGHT_BLUE).setThumbnail(LOGO)],
+          components: [new ActionRowBuilder().addComponents(menu)]
+        });
+      }
+
+      // HWID Reset — direct een modal met key + reden
+      if (choice === 'hwidreset') {
+        const tickets = await getTickets();
+        if (Object.values(tickets).find(t => t.userId === i.user.id)) {
+          return i.reply({ content: '❌ You already have an open ticket.', ephemeral: true });
+        }
+        const modal = new ModalBuilder().setCustomId('modal_hwid_reset').setTitle('HWID Reset');
+        const input1 = new TextInputBuilder()
+          .setCustomId('hwid_key')
+          .setLabel('Your license key')
+          .setPlaceholder('SCORPION-XXXX-XXXX-XXXX-XXXX')
+          .setStyle(TextInputStyle.Short)
+          .setRequired(true)
+          .setMinLength(10)
+          .setMaxLength(64);
+        const input2 = new TextInputBuilder()
+          .setCustomId('hwid_reason')
+          .setLabel('Reason for HWID reset')
+          .setPlaceholder('e.g. new PC, reinstalled Windows...')
+          .setStyle(TextInputStyle.Paragraph)
+          .setRequired(true)
+          .setMaxLength(500);
+        modal.addComponents(
+          new ActionRowBuilder().addComponents(input1),
+          new ActionRowBuilder().addComponents(input2)
+        );
+        return i.showModal(modal);
+      }
+
+      const cat = TICKET_CATEGORIES[choice];
+      if (!cat) return i.reply({ content: 'Unknown category.', ephemeral: true });
+
+      const tickets = await getTickets();
+      if (Object.values(tickets).find(t => t.userId === i.user.id)) {
+        return i.reply({ content: '❌ You already have an open ticket.', ephemeral: true });
+      }
+
+      const modal = new ModalBuilder().setCustomId(`modal_create_ticket_${choice}`).setTitle(`${cat.name} Ticket`);
+      const input = new TextInputBuilder()
+        .setCustomId('question_answer')
+        .setLabel(choice === 'support' ? 'How can we help you?' : 'Describe the bug')
+        .setStyle(TextInputStyle.Paragraph)
+        .setRequired(true);
+      modal.addComponents(new ActionRowBuilder().addComponents(input));
+      return i.showModal(modal);
+    }
+
+    if (i.customId === 'purchase_product_select') {
+      const data = pendingPurchases.get(i.user.id);
+      if (!data) return i.update({ content: 'Session expired. Please start over.', components: [] });
+      data.productName = i.values[0];
+      const planOptions = hasLimitedPlans(data.productName)
+        ? [
+            { label: '1 month', value: '1 month' },
+            { label: 'Lifetime', value: 'lifetime' },
+          ]
+        : [
+            { label: '1 week', value: '1 week' },
+            { label: '1 month', value: '1 month' },
+            { label: 'Lifetime', value: 'lifetime' },
+          ];
+      const planMenu = new StringSelectMenuBuilder()
+        .setCustomId('purchase_plan_select').setPlaceholder('Select a plan')
+        .addOptions(planOptions);
+      return i.update({
+        embeds: [new EmbedBuilder().setTitle('🛒 Purchase').setDescription(`**Product:** ${data.productName}\n\nWhich plan do you want?`).setColor(COLOR_LIGHT_BLUE).setThumbnail(LOGO)],
+        components: [new ActionRowBuilder().addComponents(planMenu)]
+      });
+    }
+
+    if (i.customId === 'purchase_plan_select') {
+      const data = pendingPurchases.get(i.user.id);
+      if (!data) return i.update({ content: 'Session expired. Please start over.', components: [] });
+      data.plan = i.values[0];
+      const payMenu = new StringSelectMenuBuilder()
+        .setCustomId('purchase_payment_select').setPlaceholder('Select a payment method')
+        .addOptions(
+          Object.entries(PAYMENT_METHODS).map(([key, m]) => {
+            const id = emojiToId(m.emoji);
+            return { label: m.name, value: key, emoji: id ? { id } : undefined };
+          })
+        );
+      return i.update({
+        embeds: [new EmbedBuilder().setTitle('🛒 Purchase')
+          .setDescription(`**Product:** ${data.productName}\n**Plan:** ${data.plan}\n\nWhich payment method do you want to use?`)
+          .setColor(COLOR_LIGHT_BLUE).setThumbnail(LOGO)],
+        components: [new ActionRowBuilder().addComponents(payMenu)]
+      });
+    }
+
+    if (i.customId === 'purchase_payment_select') {
+      const data = pendingPurchases.get(i.user.id);
+      if (!data) return i.update({ content: 'Session expired. Please start over.', components: [] });
+      data.payment = i.values[0];
+      const paymentName = PAYMENT_METHODS[data.payment]?.name || data.payment;
+      await i.deferUpdate();
+      try {
+        const guild = await client.guilds.fetch(GUILD_ID);
+        const ticketChannel = await createTicket(guild, i.user, 'purchase', {
+          productName: data.productName,
+          plan: data.plan,
+          paymentName,
+        });
+        pendingPurchases.delete(i.user.id);
+        await i.editReply({ content: `✅ Ticket created: <#${ticketChannel.id}>`, embeds: [], components: [] });
+      } catch (e) {
+        pendingPurchases.delete(i.user.id);
+        await i.editReply({ content: `❌ Error: ${e.message}`, embeds: [], components: [] });
+      }
+      return;
+    }
+
+    if (i.customId === 'product_remove_select') {
+      if (!i.member.roles.cache.has(PURCHASE_ROLE_ID)) return i.reply({ content: 'No permission.', ephemeral: true });
+      const productName = i.values[0];
+      const products = await getProducts();
+      if (!products[productName]) return i.update({ content: 'Product not found.', components: [] });
+      delete products[productName];
+      await saveProducts(products);
+      await updateProductPanel();
+      return i.update({ content: `✅ Product **${productName}** removed.`, components: [] });
+    }
+
+    // Rename product — select -> modal
+    if (i.customId === 'product_rename_select') {
+      if (!i.member.roles.cache.has(PURCHASE_ROLE_ID)) return i.reply({ content: 'No permission.', ephemeral: true });
+      const productName = i.values[0];
+      const products = await getProducts();
+      if (!products[productName]) return i.update({ content: 'Product not found.', components: [] });
+      const modal = new ModalBuilder()
+        .setCustomId(`product_rename_modal_${encodeURIComponent(productName)}`)
+        .setTitle(`Rename: ${productName}`.slice(0, 45));
+      const input1 = new TextInputBuilder()
+        .setCustomId('new_name')
+        .setLabel('New product name')
+        .setStyle(TextInputStyle.Short)
+        .setValue(productName)
+        .setRequired(true);
+      const input2 = new TextInputBuilder()
+        .setCustomId('new_role')
+        .setLabel('New role ID (leave empty to keep)')
+        .setStyle(TextInputStyle.Short)
+        .setValue(products[productName].roleId || '')
+        .setRequired(false);
+      modal.addComponents(new ActionRowBuilder().addComponents(input1), new ActionRowBuilder().addComponents(input2));
+      return i.showModal(modal);
+    }
+  }
+
+  // ===== Modals =====
+  if (i.isModalSubmit()) {
+    if (i.customId === 'product_add_modal') {
+      if (!i.member.roles.cache.has(PURCHASE_ROLE_ID)) return i.reply({ content: 'No permission.', ephemeral: true });
+      const name = i.fields.getTextInputValue('product_name').trim();
+      const roleId = i.fields.getTextInputValue('role_id').trim().replace(/[<@&>]/g, '');
+      if (!name) return i.reply({ content: '⚠️ Product name required.', ephemeral: true });
+      if (!/^\d{17,20}$/.test(roleId)) return i.reply({ content: '⚠️ Invalid role ID.', ephemeral: true });
+      try {
+        const guild = await client.guilds.fetch(GUILD_ID);
+        const role = await guild.roles.fetch(roleId).catch(() => null);
+        if (!role) return i.reply({ content: '⚠️ Role not found in this server.', ephemeral: true });
+        const products = await getProducts();
+        if (products[name]) return i.reply({ content: `⚠️ Product **${name}** already exists.`, ephemeral: true });
+        products[name] = { roleId };
+        await saveProducts(products);
+        await updateProductPanel();
+        return i.reply({ content: `✅ Product **${name}** added with role <@&${roleId}>.`, ephemeral: true });
+      } catch (e) { try { if (i.deferred || i.replied) await i.followUp({ content: `Error: ${e.message}`, ephemeral: true }); else await i.reply({ content: `Error: ${e.message}`, ephemeral: true }); } catch (_) { return null; } }
+    }
+
+    // Rename product modal
+    if (i.customId.startsWith('product_rename_modal_')) {
+      if (!i.member.roles.cache.has(PURCHASE_ROLE_ID)) return i.reply({ content: 'No permission.', ephemeral: true });
+      const oldName = decodeURIComponent(i.customId.replace('product_rename_modal_', ''));
+      const newName = i.fields.getTextInputValue('new_name').trim();
+      const newRoleRaw = i.fields.getTextInputValue('new_role').trim().replace(/[<@&>]/g, '');
+
+      if (!newName) return i.reply({ content: '⚠️ New name is required.', ephemeral: true });
+
+      try {
+        const products = await getProducts();
+        if (!products[oldName]) return i.reply({ content: '⚠️ Product no longer exists.', ephemeral: true });
+
+        let finalRole = products[oldName].roleId;
+        if (newRoleRaw) {
+          if (!/^\d{17,20}$/.test(newRoleRaw)) return i.reply({ content: '⚠️ Invalid role ID.', ephemeral: true });
+          const guild = await client.guilds.fetch(GUILD_ID);
+          const role = await guild.roles.fetch(newRoleRaw).catch(() => null);
+          if (!role) return i.reply({ content: '⚠️ Role not found in this server.', ephemeral: true });
+          finalRole = newRoleRaw;
+        }
+
+        if (newName !== oldName && products[newName]) {
+          return i.reply({ content: `⚠️ A product named **${newName}** already exists.`, ephemeral: true });
+        }
+
+        if (newName !== oldName) {
+          delete products[oldName];
+        }
+        products[newName] = { roleId: finalRole };
+        await saveProducts(products);
+
+        // Bestaande purchases bijwerken naar de nieuwe naam
+        if (newName !== oldName) {
+          const purchases = await getPurchases();
+          let changed = false;
+          for (const p of purchases) {
+            if (p.productName === oldName) { p.productName = newName; changed = true; }
+          }
+          if (changed) await savePurchases(purchases);
+        }
+
+        await updateProductPanel();
+        await updateOverview().catch(() => {});
+
+        return i.reply({
+          content: newName === oldName
+            ? `✅ Product **${newName}** updated (role: <@&${finalRole}>).`
+            : `✅ Product **${oldName}** hernoemd naar **${newName}** (role: <@&${finalRole}>). Bestaande purchases zijn bijgewerkt.`,
+          ephemeral: true,
+        });
+      } catch (e) { try { if (i.deferred || i.replied) await i.followUp({ content: `Error: ${e.message}`, ephemeral: true }); else await i.reply({ content: `Error: ${e.message}`, ephemeral: true }); } catch (_) { return null; } }
+    }
+
+    // HWID reset modal (via dropdown)
+    if (i.customId === 'modal_hwid_reset') {
+      const rawKey = i.fields.getTextInputValue('hwid_key');
+      const reason = i.fields.getTextInputValue('hwid_reason').trim();
+      const key = keyApi.normalizeKey(rawKey);
+
+      if (!KEY_PATTERN.test(key)) {
+        return i.reply({ content: '⚠️ Invalid key format. Example: `SCORPION-XXXX-XXXX-XXXX-XXXX`.', ephemeral: true });
+      }
+
+      await i.deferReply({ ephemeral: true });
+
+      try {
+        const guild = await client.guilds.fetch(GUILD_ID);
+        const ticket = await createTicket(guild, i.user, 'hwidreset', {
+          question: reason || 'No reason given',
+          hwidKey: key,
+        });
+
+        await addHwidResetRequest({
+          userId: i.user.id,
+          username: i.user.tag,
+          ticketChannelId: ticket.id,
+          key: key,
+          reason: reason || '',
+          status: 'open',
+          at: Date.now(),
+        }).catch(() => {});
+
+        await i.editReply({
+          content: `✅ HWID reset ticket created: <#${ticket.id}>. Staff will run \`/keyreset ${key}\` in that ticket.`,
+        });
+      } catch (e) {
+        console.error('HWID reset ticket:', e.message);
+        await i.editReply({ content: `❌ Error: ${e.message}` });
+      }
+      return;
+    }
+
+    if (i.customId.startsWith('modal_create_ticket_')) {
+      const categoryKey = i.customId.replace('modal_create_ticket_', '');
+      const question = i.fields.getTextInputValue('question_answer');
+      await i.deferReply({ ephemeral: true });
+      try {
+        const guild = await client.guilds.fetch(GUILD_ID);
+        const ticketChannel = await createTicket(guild, i.user, categoryKey, { question });
+        await i.editReply({ content: `✅ Ticket created: <#${ticketChannel.id}>` });
+      } catch (e) { await i.editReply({ content: `❌ Error: ${e.message}` }); }
+      return;
+    }
+  }
+
+  // ===== Buttons =====
+  if (i.isButton()) {
+    // Pagination van de Active Purchases-overzicht.
+    if (i.customId.startsWith('purchasepage_')) {
+      const targetPage = parseInt(i.customId.slice('purchasepage_'.length), 10);
+      if (isNaN(targetPage) || targetPage < 0) {
+        return i.reply({ content: 'Invalid page.', ephemeral: true });
+      }
+      purchaseOverviewPage.value = targetPage;
+      try {
+        const view = buildOverviewPage(await getPurchases());
+        await i.update({ embeds: [view.embed], components: view.components });
+      } catch (e) {
+        try { await i.reply({ content: 'Error: ' + e.message, ephemeral: true }); } catch (_) {}
+      }
+      return;
+    }
+
+    // Pagination van de key-overzichten (◀ pagina ▶ onder de embed).
+    if (i.customId.startsWith('keypage_')) {
+      const parts = i.customId.split('_');
+      const menuSlug = parts[1];
+      const targetPage = parseInt(parts[2], 10);
+      if (!MENUS[menuSlug] || isNaN(targetPage) || targetPage < 0) {
+        return i.reply({ content: 'Invalid page.', ephemeral: true });
+      }
+      keyOverviewPages[menuSlug] = targetPage;
+      try {
+        const data = await readGist();
+        const view = buildKeyOverviewPage(data.keys || {}, menuSlug);
+        await i.update({ embeds: [view.embed], components: view.components });
+      } catch (e) {
+        try { await i.reply({ content: 'Error: ' + e.message, ephemeral: true }); } catch (_) {}
+      }
+      return;
+    }
+
+    if (i.customId.startsWith('confirm_delivery_')) {
+      const parts = i.customId.split('_');
+      const customerId = parts[2];
+      const productName = parts[3] ? parts[3].replace(/_/g, ' ') : 'Unknown';
+      const plan = parts[4] ? parts[4].replace(/_/g, ' ') : 'Unknown';
+
+      if (i.user.id !== customerId) return i.reply({ content: '❌ Only the customer can confirm delivery.', ephemeral: true });
+      await i.deferReply({ ephemeral: true });
+
+      try {
+        const customerUser = await client.users.fetch(customerId).catch(() => i.user);
+
+        let reviewNum = 1;
+        try {
+          const reviewChannel = await client.channels.fetch(REVIEW_CHANNEL_ID).catch(() => null);
+          reviewNum = await nextReviewNumber(reviewChannel);
+          await writeReviewCounter(reviewNum);
+          cachedReviewCounter = reviewNum;
+        } catch (e) { console.error('Review counter error:', e.message); }
+
+        const reviewEmbed = new EmbedBuilder()
+          .setTitle(`Review #${reviewNum}`)
+          .setColor(COLOR_GOLD)
+          .setThumbnail(LOGO)
+          .setAuthor({ name: customerUser.displayName || customerUser.username, iconURL: customerUser.displayAvatarURL() })
+          .addFields(
+            { name: 'Product', value: productName, inline: true },
+            { name: 'Plan', value: plan === 'lifetime' ? 'Lifetime' : plan, inline: true },
+            { name: 'Customer', value: `<@${customerId}>`, inline: true }
+          )
+          .setDescription('✅ Verified purchase — thank you for your review!')
+          .setFooter({ text: 'Scorpion', iconURL: LOGO })
+          .setTimestamp();
+
+        const reviewChannel = await client.channels.fetch(REVIEW_CHANNEL_ID).catch(() => null);
+        if (reviewChannel) {
+          await reviewChannel.send({ embeds: [reviewEmbed] });
+        }
+
+        const tickets = await getTickets();
+        if (tickets[i.channelId]) {
+          await removeTicket(i.channelId);
+          setTimeout(async () => { try { await i.channel.delete('Delivery confirmed'); } catch (e) {} }, 5000);
+        }
+
+        await i.editReply({ content: `✅ Thank you! Your review has been posted in <#${REVIEW_CHANNEL_ID}>.` });
+      } catch (e) {
+        await i.editReply({ content: `❌ Error: ${e.message}` });
+      }
+      return;
+    }
+
+    if (i.customId === 'verify_accept_rules') {
+      // Older rules messages still carry this button. Push them through the
+      // same website flow so every verification path grants the role once.
+      await i.reply({
+        content: 'Read and accept the rules on the website first.',
+        components: [siteRulesButton('Open rules website')],
+        ephemeral: true,
+      });
+      return;
+    }
+
+    if (i.customId === 'product_add') {
+      if (!i.member.roles.cache.has(PURCHASE_ROLE_ID)) return i.reply({ content: 'No permission.', ephemeral: true });
+      const modal = new ModalBuilder().setCustomId('product_add_modal').setTitle('Add Product');
+      const input1 = new TextInputBuilder().setCustomId('product_name').setLabel('Product name').setStyle(TextInputStyle.Short).setRequired(true);
+      const input2 = new TextInputBuilder().setCustomId('role_id').setLabel('Role ID (or @role)').setStyle(TextInputStyle.Short).setRequired(true);
+      modal.addComponents(new ActionRowBuilder().addComponents(input1), new ActionRowBuilder().addComponents(input2));
+      return i.showModal(modal);
+    }
+
+    if (i.customId === 'product_remove') {
+      if (!i.member.roles.cache.has(PURCHASE_ROLE_ID)) return i.reply({ content: 'No permission.', ephemeral: true });
+      const products = await getProducts();
+      const list = Object.keys(products);
+      if (!list.length) return i.reply({ content: '⚠️ No products to remove.', ephemeral: true });
+      const menu = new StringSelectMenuBuilder().setCustomId('product_remove_select').setPlaceholder('Select product to remove')
+        .addOptions(list.slice(0, 25).map(p => ({ label: p, value: p })));
+      return i.reply({ content: 'Which product do you want to remove?', components: [new ActionRowBuilder().addComponents(menu)], ephemeral: true });
+    }
+
+    // Rename knop
+    if (i.customId === 'product_rename') {
+      if (!i.member.roles.cache.has(PURCHASE_ROLE_ID)) return i.reply({ content: 'No permission.', ephemeral: true });
+      const products = await getProducts();
+      const list = Object.keys(products);
+      if (!list.length) return i.reply({ content: '⚠️ No products to rename.', ephemeral: true });
+      const menu = new StringSelectMenuBuilder().setCustomId('product_rename_select').setPlaceholder('Select product to rename')
+        .addOptions(list.slice(0, 25).map(p => ({ label: p, value: p })));
+      return i.reply({ content: 'Which product do you want to rename?', components: [new ActionRowBuilder().addComponents(menu)], ephemeral: true });
+    }
+
+    if (i.customId === 'legit_approve') {
+      try {
+        await i.deferReply({ ephemeral: true });
+        const votes = await getLegitVotes();
+        votes.approve = votes.approve.filter(id => id !== i.user.id);
+        votes.reject = votes.reject.filter(id => id !== i.user.id);
+        votes.approve.push(i.user.id);
+        const confirmed = await getConfirmedRejects();
+        const newConfirmed = confirmed.filter(id => id !== i.user.id);
+        if (newConfirmed.length !== confirmed.length) await saveConfirmedRejects(newConfirmed);
+        await saveLegitVotes(votes);
+        await i.editReply({ content: '✅ Saved as **Legit**.' });
+        refreshLegitPoll().catch(function () {});
+        logVote(i.user.id, 'approve', '**Are we legit?**').catch(function () {});
+      } catch (e) { try { if (i.deferred || i.replied) await i.followUp({ content: `Error: ${e.message}`, ephemeral: true }); else await i.reply({ content: `Error: ${e.message}`, ephemeral: true }); } catch (_) {} }
+      return;
+    }
+
+    if (i.customId === 'legit_reject') {
+      try {
+        await i.deferReply({ ephemeral: true });
+        const tickets = await getTickets();
+        const existingNotLegit = Object.entries(tickets).find(([_, t]) => t.userId === i.user.id && t.categorie === 'notlegit');
+        if (existingNotLegit) return i.editReply({ content: `You already have an open proof ticket: <#${existingNotLegit[0]}>.` });
+        const guild = await client.guilds.fetch(GUILD_ID);
+        const cat = TICKET_CATEGORIES.notlegit;
+        const channelName = `notlegit-${i.user.username}`.toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 90);
+        const ticketChannel = await guild.channels.create({
+          name: channelName, type: ChannelType.GuildText, parent: NOT_LEGIT_TICKET_CATEGORY_ID,
+          permissionOverwrites: [
+            { id: guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel] },
+            { id: i.user.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.AttachFiles] },
+            { id: TICKET_SUPPORT_ROLE_ID, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.ManageMessages] },
+            { id: TICKET_TAG_ROLE_ID, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.AttachFiles] },
+            { id: client.user.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ManageChannels, PermissionFlagsBits.ReadMessageHistory] },
+          ],
+          topic: `Not-Legit proof from ${i.user.tag}`,
+        });
+        await addTicket(ticketChannel.id, i.user.id, 'notlegit');
+        const nlt = await getNotLegitTickets();
+        nlt[ticketChannel.id] = { userId: i.user.id, status: 'pending', createdAt: Date.now() };
+        await saveNotLegitTickets(nlt);
+        const promptEmbed = new EmbedBuilder()
+          .setTitle('Upload proof').setColor(COLOR_RED).setThumbnail(LOGO)
+          .setDescription(`Please upload your proof here (screenshots, video, files).\n\nStaff will review it and click **Positive** or **False**.`)
+          .setFooter({ text: 'Scorpion', iconURL: LOGO }).setTimestamp();
+        const closeRow = new ActionRowBuilder().addComponents(
+          new ButtonBuilder().setCustomId('ticket_close').setLabel('Close').setEmoji('🔒').setStyle(ButtonStyle.Danger)
+        );
+        await ticketChannel.send({ content: `<@${i.user.id}> <@&${TICKET_TAG_ROLE_ID}>`, embeds: [promptEmbed], components: [notLegitReviewRow(), closeRow] });
+        await i.editReply({ content: `✅ Ticket created: <#${ticketChannel.id}>` });
+      } catch (e) { try { await i.editReply({ content: `Error: ${e.message}` }); } catch (_) {} }
+      return;
+    }
+
+    if (i.customId === 'notlegit_positive' || i.customId === 'notlegit_false') {
+      if (!i.member.roles.cache.has(TICKET_SUPPORT_ROLE_ID)) return i.reply({ content: 'Only staff.', ephemeral: true });
+      await i.deferReply({ ephemeral: true });
+      const nlt = await getNotLegitTickets();
+      const entry = nlt[i.channelId];
+      const tickets = await getTickets();
+      const ticket = tickets[i.channelId];
+      if (!entry || !ticket || ticket.categorie !== 'notlegit') return i.editReply({ content: 'Not a Not-Legit ticket.' });
+      if (entry.status !== 'pending') return i.editReply({ content: `Already reviewed as **${entry.status}**.` });
+      try {
+        const targetUserId = entry.userId;
+        const votes = await getLegitVotes();
+        const confirmed = await getConfirmedRejects();
+        if (i.customId === 'notlegit_positive') {
+          if (!votes.reject.includes(targetUserId)) votes.reject.push(targetUserId);
+          if (!confirmed.includes(targetUserId)) confirmed.push(targetUserId);
+          await saveLegitVotes(votes);
+          await saveConfirmedRejects(confirmed);
+          await setNotLegitStatus(i.channelId, 'positive');
+          await refreshLegitPoll();
+          await i.channel.send({ embeds: [new EmbedBuilder().setTitle('✅ Reviewed: Positive').setColor(COLOR_LIGHT_BLUE).setThumbnail(LOGO)
+            .setDescription(`Proof from <@${targetUserId}> is **valid**. ❌ vote added.\nReviewed by: <@${i.user.id}>`)
+            .setFooter({ text: 'Scorpion', iconURL: LOGO }).setTimestamp()] });
+          await i.editReply({ content: '✅ Positive.' });
+        } else {
+          await setNotLegitStatus(i.channelId, 'false');
+          await i.channel.send({ embeds: [new EmbedBuilder().setTitle('❌ Reviewed: False').setColor(COLOR_RED).setThumbnail(LOGO)
+            .setDescription(`Proof from <@${targetUserId}> is **not valid**. No vote added.\nReviewed by: <@${i.user.id}>`)
+            .setFooter({ text: 'Scorpion', iconURL: LOGO }).setTimestamp()] });
+          await i.editReply({ content: '❌ False.' });
+        }
+      } catch (e) { try { await i.editReply({ content: `Error: ${e.message}` }); } catch (_) {} }
+      return;
+    }
+
+    if (i.customId === 'ticket_close') {
+      try {
+        const tickets = await getTickets();
+        const ticket = tickets[i.channelId];
+        if (!ticket) return i.reply({ content: 'Not a ticket.', ephemeral: true });
+        const isOwner = ticket.userId === i.user.id;
+        const isStaff = i.member.roles.cache.has(TICKET_SUPPORT_ROLE_ID);
+        if (!isOwner && !isStaff) return i.reply({ content: 'No permission.', ephemeral: true });
+        await i.reply({ content: '🔒 Closing...' });
+        await closeTicket(i.channel, i.user.id);
+      } catch (e) { try { if (i.deferred || i.replied) await i.followUp({ content: `Error: ${e.message}`, ephemeral: true }); else await i.reply({ content: `Error: ${e.message}`, ephemeral: true }); } catch (_) {} }
+      return;
+    }
+
+    if (i.customId.startsWith('suggest_approve_') || i.customId.startsWith('suggest_reject_')) {
+      const messageId = i.customId.split('_').pop();
+      if (!i.member.roles.cache.has(CUSTOMER_ROLE_ID)) return i.reply({ content: `You need the <@&${CUSTOMER_ROLE_ID}> role.`, ephemeral: true });
+      try {
+        const suggestions = await getSuggestions();
+        const s = suggestions[messageId];
+        if (!s) return i.reply({ content: 'Suggestion no longer exists.', ephemeral: true });
+        const isApprove = i.customId.startsWith('suggest_approve_');
+        s.approve = s.approve.filter(id => id !== i.user.id);
+        s.reject = s.reject.filter(id => id !== i.user.id);
+        if (isApprove) s.approve.push(i.user.id);
+        else s.reject.push(i.user.id);
+        await saveSuggestions(suggestions);
+        await i.update({ embeds: [buildSuggestionEmbed(s)], components: [buildSuggestionRow(messageId, s)] });
+        await logVote(i.user.id, isApprove ? 'approve' : 'reject', `suggestion: **${s.tekst.slice(0, 80)}**`);
+      } catch (e) { try { if (i.deferred || i.replied) await i.followUp({ content: `Error: ${e.message}`, ephemeral: true }); else await i.reply({ content: `Error: ${e.message}`, ephemeral: true }); } catch (_) {} }
+      return;
+    }
+  }
+});
+
+// ===== Welcome =====
+client.on('guildMemberAdd', async (member) => {
+  if (member.guild.id !== GUILD_ID) return;
+  try {
+    const channel = await client.channels.fetch(WELCOME_CHANNEL_ID).catch(() => null);
+    if (!channel) return;
+    const embed = new EmbedBuilder()
+      .setTitle('Welcome to Scorpion!')
+      .setColor(COLOR_LIGHT_BLUE)
+      .setThumbnail(member.user.displayAvatarURL({ dynamic: true }))
+      .setDescription(
+        `Welcome <@${member.id}>! 🎉\n\n` +
+        `Please read the rules in <#${RULES_CHANNEL_ID}> and accept them to get access.\n\n` +
+        `> 🛒 Products → <#${PRICING_CHANNEL_ID}>\n` +
+        `> 🎫 Need help? Open a ticket.`
+      )
+      .setFooter({ text: `Member #${member.guild.memberCount}`, iconURL: LOGO })
+      .setTimestamp();
+    await channel.send({ embeds: [embed] });
+  } catch (e) { console.error('Welcome:', e.message); }
+  await updateRulesMessage();
+});
+
+// ===== Member leave =====
+client.on('guildMemberRemove', async (member) => {
+  if (member.guild.id !== GUILD_ID) return;
+  try {
+    const purchases = await getPurchases();
+    const had = purchases.find(p => p.userId === member.id);
+    if (!had) return;
+    await savePurchases(purchases.filter(p => p.userId !== member.id));
+    await updateOverview();
+  } catch (e) {}
+});
+
+// ===== Role update (verify count) =====
+client.on('guildMemberUpdate', async (oldMember, newMember) => {
+  if (newMember.guild.id !== GUILD_ID) return;
+  const hadRole = oldMember.roles.cache.has(VERIFY_ROLE_ID);
+  const hasRole = newMember.roles.cache.has(VERIFY_ROLE_ID);
+  if (hadRole !== hasRole) {
+    setTimeout(() => { updateRulesMessage().catch(() => {}); }, 1000);
+  }
+});
+
+// ===== Channel delete =====
+client.on('channelDelete', async (channel) => {
+  try {
+    const tickets = await getTickets();
+    if (tickets[channel.id]) { delete tickets[channel.id]; await saveTickets(tickets); }
+    const nlt = await getNotLegitTickets();
+    if (nlt[channel.id]) { delete nlt[channel.id]; await saveNotLegitTickets(nlt); }
+  } catch (e) {}
+});
 
 // ===== Ready =====
 client.once('ready', async () => {
   loginState.status = 'ready';
-  console.log('Bot ready as ' + client.user.tag);
-  try { await purgeLunixHx(); } catch (e) {}
+  console.log(`Online as ${client.user.tag}`);
   startStatusInterval();
-  startBanInterval();
   startExpiryInterval();
-  startOverviewInterval();
-  startKeyOverviewInterval();
-  updateRulesMessage().catch(function () {});
-  setupLegitPoll().catch(function () {});
-});
+  startBanInterval();
 
-// ===== Interaction handler =====
-client.on('interactionCreate', async (interaction) => {
+  // Give the tag role access to tickets that were opened before this change.
   try {
-    if (interaction.isChatInputCommand()) {
-      if (await keyApi.handleInteraction(interaction)) return;
-      // Overige commands (purchase, delivered, etc.) blijven buiten scope van deze wijziging.
-      return;
+    const openTickets = await getTickets();
+    for (const channelId of Object.keys(openTickets)) {
+      const ch = await client.channels.fetch(channelId).catch(function () { return null; });
+      if (ch && ch.isTextBased()) {
+        await ch.permissionOverwrites.edit(TICKET_TAG_ROLE_ID, {
+          ViewChannel: true, SendMessages: true, ReadMessageHistory: true, AttachFiles: true,
+        }).catch(function () {});
+      }
     }
+  } catch (e) { console.error('ticket tag role:', e.message); }
 
-    if (interaction.isButton()) {
-      const id = interaction.customId;
-      if (id.startsWith('keypage_')) {
-        const parts = id.split('_');
-        const menuSlug = parts[1];
-        const page = parseInt(parts[2], 10);
-        if (MENUS[menuSlug] && !isNaN(page)) {
-          keyOverviewPages[menuSlug] = page;
-          await updateKeyOverview();
-          await interaction.deferUpdate().catch(function () {});
-        }
-        return;
-      }
-      if (id.startsWith('purchasepage_')) {
-        const page = parseInt(id.split('_')[1], 10);
-        if (!isNaN(page)) {
-          purchaseOverviewPage.value = page;
-          await updateOverview();
-          await interaction.deferUpdate().catch(function () {});
-        }
-        return;
-      }
-    }
-  } catch (e) {
-    console.error('interactionCreate:', e && e.message);
-  }
+  await purgeLunixHx();
+
+  await updateOverview();
+  startOverviewInterval();
+
+  await updateKeyOverview();
+  startKeyOverviewInterval();
+
+  await setupRules();
+  await setupPricing();
+  await setupRRPriceList();
+  await setupRetracPriceList();
+  await setupCS2PriceList();
+  await setupSpooferPriceList();
+  await setupTicketPanel();
+  await setupLegitPoll();
+  await setupProductPanel();
+  await setupPaymentMethods();
+
+  await restoreGiveaways();
 });
 
-client.login(TOKEN).catch(function (e) {
-  loginState.status = 'login failed';
+client.login(TOKEN).then(function () {
+  loginState.status = 'token accepted, waiting for READY';
+}).catch(function (e) {
+  loginState.status = 'failed';
   loginState.error = e && e.message ? e.message : String(e);
-  console.error('login failed:', loginState.error);
+  console.error('Discord login failed:', loginState.error);
+  setTimeout(function () { process.exit(1); }, 20000);
 });
