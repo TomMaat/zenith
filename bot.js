@@ -101,8 +101,12 @@ const MENUS = {
             plans: ['1 month', 'lifetime'], choices: RR_PLAN_CHOICES },
   prem:   { slug: 'prem',  name: 'Rob Run Premium External', title: 'Rob Run Premium External Keys', command: 'premgen',
              plans: ['1 month', 'lifetime'], choices: RR_PLAN_CHOICES },
+  roblox: { slug: 'roblox', name: 'Roblox', title: 'Roblox Keys', command: 'robloxgen',
+             plans: ['1 month', 'lifetime'], choices: RR_PLAN_CHOICES },
   spoofer: { slug: 'spoofer', name: 'Scorpion Spoofer', title: 'Scorpion Spoofer Keys', command: 'spoofergen',
              plans: ['1 month', 'lifetime'], choices: RR_PLAN_CHOICES },
+  fivemv2: { slug: 'fivemv2', name: 'FiveM V2', title: 'FiveM V2 Keys', command: 'fivemv2gen',
+             plans: ['1 week', '1 month', 'lifetime'], choices: PLAN_CHOICES },
 };
 
 function isKnownPlan(plan) {
@@ -747,10 +751,28 @@ function createKeySystem(opts) {
       ],
     },
     {
+      name: 'robloxgen',
+      description: 'Generate Roblox license keys',
+      options: [
+        { name: 'plan', description: 'Plan for the keys', type: 3, required: true, choices: RR_PLAN_CHOICES },
+        { name: 'amount', description: 'How many keys (1-25)', type: 4, required: false, min_value: 1, max_value: 25 },
+        { name: 'note', description: 'Optional note', type: 3, required: false },
+      ],
+    },
+    {
       name: 'spoofergen',
       description: 'Generate Scorpion Spoofer license keys',
       options: [
         { name: 'plan', description: 'Plan for the keys', type: 3, required: true, choices: RR_PLAN_CHOICES },
+        { name: 'amount', description: 'How many keys (1-25)', type: 4, required: false, min_value: 1, max_value: 25 },
+        { name: 'note', description: 'Optional note', type: 3, required: false },
+      ],
+    },
+    {
+      name: 'fivemv2gen',
+      description: 'Generate FiveM V2 license keys',
+      options: [
+        { name: 'plan', description: 'Plan for the keys', type: 3, required: true, choices: PLAN_CHOICES },
         { name: 'amount', description: 'How many keys (1-25)', type: 4, required: false, min_value: 1, max_value: 25 },
         { name: 'note', description: 'Optional note', type: 3, required: false },
       ],
@@ -1114,7 +1136,7 @@ function createKeySystem(opts) {
     if (!i.isChatInputCommand()) return false;
 
     const name = i.commandName;
-    const known = ['fivemgen', 'rrgen', 'retracgen', 'cs2gen', 'premgen', 'spoofergen', 'keyinfo', 'keyreset', 'keyrevoke', 'keylist', 'pause', 'extend', 'shorten', 'newloader'];
+    const known = ['fivemgen', 'rrgen', 'retracgen', 'cs2gen', 'premgen', 'robloxgen', 'spoofergen', 'fivemv2gen', 'keyinfo', 'keyreset', 'keyrevoke', 'keylist', 'pause', 'extend', 'shorten', 'newloader'];
     if (known.indexOf(name) === -1) return false;
 
     // Owners may use everything. The spoofer support role may only use /keyinfo and /keyreset.
@@ -1132,7 +1154,9 @@ function createKeySystem(opts) {
       else if (name === 'retracgen') await cmdGen(i, 'retrac');
       else if (name === 'cs2gen') await cmdGen(i, 'cs2');
       else if (name === 'premgen') await cmdGen(i, 'prem');
+      else if (name === 'robloxgen') await cmdGen(i, 'roblox');
       else if (name === 'spoofergen') await cmdGen(i, 'spoofer');
+      else if (name === 'fivemv2gen') await cmdGen(i, 'fivemv2');
       else if (name === 'keyinfo') await cmdKeyinfo(i);
       else if (name === 'keyreset') await cmdKeyreset(i);
       else if (name === 'keyrevoke') await cmdKeyrevoke(i);
@@ -1229,7 +1253,7 @@ const NOT_LEGIT_TICKET_CATEGORY_ID = '1568757119774097559';
 const PAYMENT_METHODS_CHANNEL_ID = '1568415315690258493';
 const PRODUCT_PANEL_CHANNEL_ID = '1568762246270681129';
 const KEY_OVERVIEW_CHANNEL_ID = '1570948087671820310';
-const FIVEM_LOG_WEBHOOK_URL = process.env.FIVEM_LOG_WEBHOOK_URL || 'https://discord.com/api/webhooks/1567855671477800990/VO87h0JCyZLO5l3igeAFBdRwQG7e7AkxNYh-wIzQww9MaRRqqwzdoGiJrnGiaJ-oQfl9';
+const FIVEM_LOG_CHANNEL_ID = '1579603150921277572';
 // These owner/test keys are never shown in the "opened" log.
 const HIDDEN_LOG_KEYS = new Set([
   'SCORPION-PR2K-DPCT-HHX3-UX7R',
@@ -1640,20 +1664,17 @@ function createSiteApi(getClient) {
 // ===== FiveM cheat log =====
 async function logFivemEvent(title, fields) {
   try {
-    const embed = new EmbedBuilder()
-      .setTitle(title)
-      .setColor(COLOR_LIGHT_BLUE)
-      .setThumbnail(LOGO)
-      .addFields(fields)
-      .setFooter({ text: 'Scorpion', iconURL: LOGO })
-      .setTimestamp();
-
-    const res = await fetch(FIVEM_LOG_WEBHOOK_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ embeds: [embed.toJSON()] }),
+    const channel = await client.channels.fetch(FIVEM_LOG_CHANNEL_ID).catch(function () { return null; });
+    if (!channel || !channel.isTextBased()) return;
+    await channel.send({
+      embeds: [new EmbedBuilder()
+        .setTitle(title)
+        .setColor(COLOR_LIGHT_BLUE)
+        .setThumbnail(LOGO)
+        .addFields(fields)
+        .setFooter({ text: 'Scorpion', iconURL: LOGO })
+        .setTimestamp()],
     });
-    if (!res.ok) console.error('fivem webhook:', res.status);
   } catch (e) { console.error('fivem log:', e && e.message); }
 }
 
@@ -1865,9 +1886,25 @@ const rest = new REST({ version: '10' }).setToken(TOKEN);
         }),
       });
     }
+    if (byName.robloxgen) {
+      permissions.push({
+        id: byName.robloxgen,
+        permissions: owners.map(function (uid) {
+          return { id: uid, type: 1, permission: true };
+        }),
+      });
+    }
     if (byName.spoofergen) {
       permissions.push({
         id: byName.spoofergen,
+        permissions: owners.map(function (uid) {
+          return { id: uid, type: 1, permission: true };
+        }),
+      });
+    }
+    if (byName.fivemv2gen) {
+      permissions.push({
+        id: byName.fivemv2gen,
         permissions: owners.map(function (uid) {
           return { id: uid, type: 1, permission: true };
         }),
