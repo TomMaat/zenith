@@ -101,8 +101,6 @@ const MENUS = {
             plans: ['1 month', 'lifetime'], choices: RR_PLAN_CHOICES },
   prem:   { slug: 'prem',  name: 'Rob Run Premium External', title: 'Rob Run Premium External Keys', command: 'premgen',
              plans: ['1 month', 'lifetime'], choices: RR_PLAN_CHOICES },
-  roblox: { slug: 'roblox', name: 'Roblox', title: 'Roblox Keys', command: 'robloxgen',
-             plans: ['1 month', 'lifetime'], choices: RR_PLAN_CHOICES },
   spoofer: { slug: 'spoofer', name: 'Scorpion Spoofer', title: 'Scorpion Spoofer Keys', command: 'spoofergen',
              plans: ['1 month', 'lifetime'], choices: RR_PLAN_CHOICES },
   fivemv2: { slug: 'fivemv2', name: 'FiveM V2', title: 'FiveM V2 Keys', command: 'fivemv2gen',
@@ -345,10 +343,13 @@ function createKeySystem(opts) {
 
   // ---- auth ----------------------------------------------------------------
 
-  function authLogin(key, hwid, username) {
+  function authLogin(key, hwid, username, product) {
     return mutate(function (keys) {
       const rec = keys[key];
       if (!rec) return { result: { status: 401, body: { ok: false, error: 'invalid_key' } }, dirty: false };
+      if (product && (rec.menu || 'fivem') !== product) {
+        return { result: { status: 403, body: { ok: false, error: 'product_mismatch' } }, dirty: false };
+      }
       if (rec.banned) return { result: { status: 403, body: { ok: false, error: 'revoked' } }, dirty: false };
       if (rec.paused) return { result: { status: 403, body: { ok: false, error: 'paused' } }, dirty: false };
 
@@ -550,7 +551,7 @@ function createKeySystem(opts) {
       }
 
       try {
-        const out = await authLogin(key, hwid, username);
+        const out = await authLogin(key, hwid, username, typeof body.product === 'string' ? body.product.slice(0, 32) : '');
         if (out.status === 409) {
           logFivemEvent('⚠️ Tried to share - HWID mismatch', [
             { name: 'Key', value: '`' + key + '`', inline: false },
@@ -744,15 +745,6 @@ function createKeySystem(opts) {
     {
       name: 'premgen',
       description: 'Generate Rob Run Premium External license keys',
-      options: [
-        { name: 'plan', description: 'Plan for the keys', type: 3, required: true, choices: RR_PLAN_CHOICES },
-        { name: 'amount', description: 'How many keys (1-25)', type: 4, required: false, min_value: 1, max_value: 25 },
-        { name: 'note', description: 'Optional note', type: 3, required: false },
-      ],
-    },
-    {
-      name: 'robloxgen',
-      description: 'Generate Roblox license keys',
       options: [
         { name: 'plan', description: 'Plan for the keys', type: 3, required: true, choices: RR_PLAN_CHOICES },
         { name: 'amount', description: 'How many keys (1-25)', type: 4, required: false, min_value: 1, max_value: 25 },
@@ -1136,7 +1128,7 @@ function createKeySystem(opts) {
     if (!i.isChatInputCommand()) return false;
 
     const name = i.commandName;
-    const known = ['fivemgen', 'rrgen', 'retracgen', 'cs2gen', 'premgen', 'robloxgen', 'spoofergen', 'fivemv2gen', 'keyinfo', 'keyreset', 'keyrevoke', 'keylist', 'pause', 'extend', 'shorten', 'newloader'];
+    const known = ['fivemgen', 'rrgen', 'retracgen', 'cs2gen', 'premgen', 'spoofergen', 'fivemv2gen', 'keyinfo', 'keyreset', 'keyrevoke', 'keylist', 'pause', 'extend', 'shorten', 'newloader'];
     if (known.indexOf(name) === -1) return false;
 
     // Owners may use everything. The spoofer support role may only use /keyinfo and /keyreset.
@@ -1154,7 +1146,6 @@ function createKeySystem(opts) {
       else if (name === 'retracgen') await cmdGen(i, 'retrac');
       else if (name === 'cs2gen') await cmdGen(i, 'cs2');
       else if (name === 'premgen') await cmdGen(i, 'prem');
-      else if (name === 'robloxgen') await cmdGen(i, 'roblox');
       else if (name === 'spoofergen') await cmdGen(i, 'spoofer');
       else if (name === 'fivemv2gen') await cmdGen(i, 'fivemv2');
       else if (name === 'keyinfo') await cmdKeyinfo(i);
@@ -1886,14 +1877,6 @@ const rest = new REST({ version: '10' }).setToken(TOKEN);
         }),
       });
     }
-    if (byName.robloxgen) {
-      permissions.push({
-        id: byName.robloxgen,
-        permissions: owners.map(function (uid) {
-          return { id: uid, type: 1, permission: true };
-        }),
-      });
-    }
     if (byName.spoofergen) {
       permissions.push({
         id: byName.spoofergen,
@@ -1981,14 +1964,14 @@ async function purgeLunixHx() {
 
     for (const [key, rec] of Object.entries(d.keys || {})) {
       const menu = rec && rec.menu;
-      if (menu === 'luxis' || menu === 'hx' || String(key).startsWith('LUXIS-') || String(key).startsWith('HX-')) {
+      if (menu === 'luxis' || menu === 'hx' || menu === 'roblox' || String(key).startsWith('LUXIS-') || String(key).startsWith('HX-')) {
         delete d.keys[key];
         changed = true;
       }
     }
 
     const ids = d.keyOverviewMessageIds || {};
-    for (const slug of ['luxis', 'hx']) {
+    for (const slug of ['luxis', 'hx', 'roblox']) {
       if (ids[slug]) {
         const channel = await client.channels.fetch(KEY_OVERVIEW_CHANNEL_ID).catch(function () { return null; });
         if (channel) {
@@ -2003,20 +1986,20 @@ async function purgeLunixHx() {
     const beforePurchases = (d.purchases || []).length;
     d.purchases = (d.purchases || []).filter(function (p) {
       const name = String(p.productName || '').toLowerCase();
-      return name.indexOf('lunix') === -1 && name.indexOf('luxis') === -1 && name !== 'hx rob run';
+      return name.indexOf('lunix') === -1 && name.indexOf('luxis') === -1 && name !== 'hx rob run' && name !== 'roblox';
     });
     if (d.purchases.length !== beforePurchases) changed = true;
 
     for (const name of Object.keys(d.products || {})) {
       const lower = String(name).toLowerCase();
-      if (lower.indexOf('lunix') !== -1 || lower.indexOf('luxis') !== -1 || lower === 'hx rob run') {
+      if (lower.indexOf('lunix') !== -1 || lower.indexOf('luxis') !== -1 || lower === 'hx rob run' || lower === 'roblox') {
         delete d.products[name];
         changed = true;
       }
     }
 
     if (changed) await writeGist(d);
-    console.log('Removed Lunix/HX data from gist.');
+    console.log('Removed Lunix/HX/Roblox data from gist.');
   } catch (e) { console.error('purgeLunixHx:', e.message); }
 }
 
@@ -3272,7 +3255,7 @@ client.on('interactionCreate', async (i) => {
   // ===== License keys =====
   if (await keyApi.handleInteraction(i)) {
     // Refresh the key overview right away after an admin key command.
-    if (['fivemgen', 'rrgen', 'retracgen', 'cs2gen', 'premgen', 'robloxgen', 'spoofergen', 'fivemv2gen', 'keyreset', 'keyrevoke', 'pause', 'extend', 'shorten'].indexOf(i.commandName) !== -1) {
+    if (['fivemgen', 'rrgen', 'retracgen', 'cs2gen', 'premgen', 'spoofergen', 'fivemv2gen', 'keyreset', 'keyrevoke', 'pause', 'extend', 'shorten'].indexOf(i.commandName) !== -1) {
       updateKeyOverview().catch(() => {});
     }
     return;
