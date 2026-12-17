@@ -1333,10 +1333,12 @@ function botInviteUrl() {
     '&scope=' + encodeURIComponent('bot applications.commands');
 }
 
-function siteRulesButton(label) {
+function rulesButton(count) {
   return new ActionRowBuilder().addComponents(
-    new ButtonBuilder().setLabel(label).setStyle(ButtonStyle.Link)
-      .setURL(SITE_URL + '/#accept')
+    new ButtonBuilder()
+      .setCustomId('verify_accept_rules')
+      .setLabel('✅ ' + count + ' — Accept rules')
+      .setStyle(ButtonStyle.Secondary)
   );
 }
 
@@ -1379,21 +1381,19 @@ function accountAgeLabel(ms) {
   return days + ' day' + (days === 1 ? '' : 's');
 }
 
-async function logVerification(botClient, member, session, ip) {
+async function logVerification(botClient, member, session) {
   const channel = await botClient.channels.fetch(VERIFY_LOG_CHANNEL_ID).catch(() => null);
   if (!channel || typeof channel.send !== 'function') return;
   const createdAt = snowflakeCreatedAt(session.uid);
   const createdSec = Math.floor(createdAt / 1000);
   const verifiedSec = Math.floor(Date.now() / 1000);
   const avatarUrl = discordAvatarUrl(session.uid, session.avatar);
-  const safeIp = String(ip || 'unknown').replace(/[`\n\r]/g, '').slice(0, 64);
   const embed = new EmbedBuilder()
     .setTitle('Verified — rules accepted')
     .setColor(0x2ecc71)
     .setThumbnail(avatarUrl || LOGO)
     .addFields(
       { name: 'Discord ID', value: '`' + session.uid + '`', inline: true },
-      { name: 'IP', value: '`' + safeIp + '`', inline: true },
       { name: 'Username', value: String(session.username || 'unknown').slice(0, 64), inline: true },
       { name: 'Server name', value: String(member.displayName || session.username || 'unknown').slice(0, 64), inline: true },
       { name: 'Account created', value: '<t:' + createdSec + ':F>\n<t:' + createdSec + ':R>', inline: true },
@@ -1440,7 +1440,7 @@ function createSiteApi(getClient) {
   function handleHttp(req, res) {
     const url = (req.url || '/').split('?')[0];
     const isSite = url === '/site/config' || url === '/oauth/start' ||
-      url === '/oauth/callback' || url === '/rules/accept';
+      url === '/oauth/callback';
     if (!isSite) return false;
 
     if (req.method === 'OPTIONS') {
@@ -1468,7 +1468,6 @@ function createSiteApi(getClient) {
           permissions: OAUTH_PERMISSIONS,
           inviteUrl: botInviteUrl(),
           serverInviteUrl: SERVER_INVITE_URL,
-          startVerify: '/oauth/start?flow=verify',
           startAddBot: '/oauth/start?flow=addbot',
           missing: [
             !CLIENT_ID && 'CLIENT_ID',
@@ -1569,77 +1568,6 @@ function createSiteApi(getClient) {
         return;
       }
 
-      if (req.method === 'POST' && url === '/rules/accept') {
-        const ip = clientIp(req);
-        if (isRateLimited(ip)) {
-          sendJson(res, 429, { ok: false, error: 'rate_limited' });
-          return;
-        }
-        let body;
-        try { body = await readJsonBody(req, 8192); }
-        catch (e) {
-          sendJson(res, 400, { ok: false, error: 'bad_request' });
-          return;
-        }
-        if (body.accepted !== true) {
-          sendJson(res, 400, { ok: false, error: 'accepted_required' });
-          return;
-        }
-        const session = readSiteToken(body.session, 'session');
-        if (!session || session.flow !== 'verify' || !session.uid) {
-          sendJson(res, 401, { ok: false, error: 'invalid_session' });
-          return;
-        }
-        const client = getClient();
-        let guild = client.guilds.cache.get(GUILD_ID);
-        if (!guild && GUILD_ID) guild = await client.guilds.fetch(GUILD_ID).catch(() => null);
-        if (!guild) {
-          sendJson(res, 503, { ok: false, error: 'guild_unavailable' });
-          return;
-        }
-        let member = await guild.members.fetch(session.uid).catch(() => null);
-        if (!member && session.tokenHandle && userTokens.has(session.tokenHandle)) {
-          const entry = userTokens.get(session.tokenHandle);
-          if (Date.now() < entry.exp) {
-            try {
-              await discordFetch('/guilds/' + GUILD_ID + '/members/' + session.uid, {
-                method: 'PUT',
-                headers: { Authorization: 'Bot ' + TOKEN, 'Content-Type': 'application/json' },
-                body: JSON.stringify({ access_token: entry.access }),
-              });
-            } catch (e) { console.error('guilds.join:', e.message); }
-            member = await guild.members.fetch(session.uid).catch(() => null);
-          }
-        }
-        if (session.tokenHandle) userTokens.delete(session.tokenHandle);
-        if (!member) {
-          sendJson(res, 403, {
-            ok: false, error: 'not_in_guild',
-            serverInviteUrl: SERVER_INVITE_URL,
-          });
-          return;
-        }
-        const already = member.roles.cache.has(VERIFY_ROLE_ID);
-        if (!already) {
-          try {
-            await member.roles.add(VERIFY_ROLE_ID, 'Accepted rules via website');
-          } catch (e) {
-            console.error('rules role assign:', e.message);
-            sendJson(res, 500, { ok: false, error: 'role_assign_failed' });
-            return;
-          }
-          setTimeout(() => { updateRulesMessage().catch(() => {}); }, 1200);
-          try { await logVerification(client, member, session, ip); }
-          catch (e) { console.error('verify log:', e.message); }
-        }
-        sendJson(res, 200, {
-          ok: true, already,
-          userId: session.uid,
-          username: session.username,
-          roleId: VERIFY_ROLE_ID,
-        });
-        return;
-      }
 
       sendJson(res, 404, { ok: false, error: 'not_found' });
     })().catch((e) => {
@@ -2663,7 +2591,7 @@ async function updateRulesMessage() {
       .setFooter({ text: 'Scorpion', iconURL: LOGO })
       .setThumbnail(LOGO)
       .setTimestamp();
-    const row = siteRulesButton(`✅ ${verifiedCount} · Accept rules`);
+    const row = rulesButton(verifiedCount);
     await msg.edit({ embeds: [embed], components: [row] });
   } catch (e) { console.error('updateRulesMessage:', e.message); }
 }
@@ -2681,7 +2609,7 @@ async function setupRules() {
       .setFooter({ text: 'Scorpion', iconURL: LOGO })
       .setThumbnail(LOGO)
       .setTimestamp();
-    const row = siteRulesButton(`✅ ${verifiedCount} · Accept rules`);
+    const row = rulesButton(verifiedCount);
     const newMsg = await channel.send({ embeds: [embed], components: [row] });
     await setRulesMessageId(newMsg.id);
     console.log('Rules message placed');
@@ -4154,14 +4082,16 @@ client.on('interactionCreate', async (i) => {
     }
 
     if (i.customId === 'verify_accept_rules') {
-      // Older rules messages still carry this button. Push them through the
-      // same website flow so every verification path grants the role once.
-      await i.reply({
-        content: 'Read and accept the rules on the website first.',
-        components: [siteRulesButton('Open rules website')],
-        ephemeral: true,
-      });
-      return;
+      if (i.member.roles.cache.has(VERIFY_ROLE_ID)) {
+        return i.reply({ content: '✅ You are already verified.', ephemeral: true });
+      }
+      try {
+        await i.member.roles.add(VERIFY_ROLE_ID, 'Accepted rules');
+        setTimeout(() => { updateRulesMessage().catch(() => {}); }, 1200);
+        return i.reply({ content: '✅ You accepted the rules and are now verified!', ephemeral: true });
+      } catch (e) {
+        return i.reply({ content: '❌ Could not verify you: ' + e.message, ephemeral: true });
+      }
     }
 
     if (i.customId === 'product_add') {
