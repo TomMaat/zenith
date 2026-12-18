@@ -16,7 +16,7 @@ const GITHUB_TOKEN = process.env.GITHUB_TOKEN;
 // HMAC secret for signing /auth/login replies. Must match kAuthSecret in
 // AntiCrack.hpp. Override it on Render with your own AUTH_SECRET.
 const AUTH_SECRET = process.env.AUTH_SECRET || '76f701f25b2af7801d726c117a0853f944cc0309a5fb40e4';
-const LOGO = 'https://cdn.discordapp.com/attachments/1567554042039771136/1570551432594063360/logo_rifle.png?ex=6af78180&is=6af63000&hm=41f5f60378d370bcbc50b0353922b61884533ba5ff080665c59d814c503b6749&';
+const LOGO = process.env.LOGO_URL || 'https://cdn.discordapp.com/attachments/1548623388841607259/1583433574370123827/Z_logo_rood.gif?ex=6b265eee&is=6b250d6e&hm=33f59c5665f54419c6f77a90b2cd49773c930b97a44bacdc896346647ad9870a&';
 const PORT = process.env.PORT || 3000;
 // Website flow. The static Netlify page never sees the client secret: Discord
 // redirects back to the bot's own HTTP server, which does the token exchange.
@@ -25,7 +25,7 @@ const PUBLIC_URL = (process.env.BOT_PUBLIC_URL || process.env.RENDER_EXTERNAL_UR
 // FILL: set SITE_URL (and SERVER_INVITE_URL) on Render / in the deploy env.
 const SITE_URL = (process.env.SITE_URL || 'https://YOUR-SITE.netlify.app').replace(/\/$/, '');
 const SERVER_INVITE_URL = process.env.SERVER_INVITE_URL || '';
-const VERIFY_LOG_CHANNEL_ID = process.env.VERIFY_LOG_CHANNEL_ID || '1575889219438645479';
+const VERIFY_LOG_CHANNEL_ID = process.env.VERIFY_LOG_CHANNEL_ID || '1583226759912886385';
 const REQUIRED_ENV = ['DISCORD_TOKEN', 'CLIENT_ID', 'GUILD_ID', 'GIST_ID', 'GITHUB_TOKEN', 'CLIENT_SECRET', 'SITE_URL'];
 const missingSetupEnv = REQUIRED_ENV.filter(function (name) { return !process.env[name]; });
 if (missingSetupEnv.length) console.warn('[setup] missing env vars: ' + missingSetupEnv.join(', '));
@@ -34,7 +34,7 @@ if (missingSetupEnv.length) console.warn('[setup] missing env vars: ' + missingS
 //  License keys  -  per menu (FiveM, Rob Run)  -  HWID bound
 //  Storage: the same GitHub gist the bot already uses ("keys" field).
 //  Existing keys have no "menu" field and stay FiveM (kept as-is).
-//  API:     POST /auth/login   { "key": "SCORPION-....", "hwid": "<hash>" }
+//  API:     POST /auth/login   { "key": "ZENITH-....", "hwid": "<hash>" }
 //           GET  /auth/ping
 //  readGist/writeGist are function declarations, so they are hoisted and can be
 //  used here even though they are defined further down in this file.
@@ -48,17 +48,17 @@ const KEY_ADMIN_IDS = new Set([
 ]);
 
 // /newloader posts here. The download site itself is announced in the other one.
-const LOADER_ANNOUNCE_CHANNEL_ID = '1568762187785314504';
-const SITE_INFO_CHANNEL_ID = '1568756502808756375';
+const LOADER_ANNOUNCE_CHANNEL_ID = process.env.LOADER_ANNOUNCE_CHANNEL_ID || '1583226694712430632';
+const SITE_INFO_CHANNEL_ID = process.env.SITE_INFO_CHANNEL_ID || '1583226656670359582';
 
 // Owner account allowed to publish a loader build through the website button.
 // Override on Render with OWNER_KEY / OWNER_NAME if the key ever changes.
-const OWNER_KEY = (process.env.OWNER_KEY || 'SCORPION-PR2K-DPCT-HHX3-UX7R').toUpperCase();
+const OWNER_KEY = (process.env.OWNER_KEY || 'ZENITH-PR2K-DPCT-HHX3-UX7R').toUpperCase();
 const OWNER_NAME = process.env.OWNER_NAME || 'Tom';
 
-const KEY_PREFIX = 'SCORPION';
+const KEY_PREFIX = 'ZENITH';
 const KEY_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const KEY_PATTERN = /^SCORPION-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/;
+const KEY_PATTERN = /^ZENITH-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/;
 
 // Plan -> duration. null = lifetime.
 const PLAN_MS = {
@@ -101,7 +101,7 @@ const MENUS = {
             plans: ['1 month', 'lifetime'], choices: RR_PLAN_CHOICES },
   prem:   { slug: 'prem',  name: 'Rob Run Premium External', title: 'Rob Run Premium External Keys', command: 'premgen',
              plans: ['1 month', 'lifetime'], choices: RR_PLAN_CHOICES },
-  spoofer: { slug: 'spoofer', name: 'Scorpion Spoofer', title: 'Scorpion Spoofer Keys', command: 'spoofergen',
+  spoofer: { slug: 'spoofer', name: 'Zenith Spoofer', title: 'Zenith Spoofer Keys', command: 'spoofergen',
              plans: ['1 month', 'lifetime'], choices: RR_PLAN_CHOICES },
   fivemv2: { slug: 'fivemv2', name: 'FiveM V2', title: 'FiveM V2 Keys', command: 'fivemv2gen',
              plans: ['1 week', '1 month', 'lifetime'], choices: PLAN_CHOICES },
@@ -135,7 +135,7 @@ function hasLimitedPlans(name) {
   return isRobRunProduct(name) || isRetracProduct(name) || isCs2Product(name);
 }
 
-const KEY_EMBED_COLOR = 0x2b2b2b;
+const KEY_EMBED_COLOR = 0xFF0000;
 const RATE_LIMIT_MAX = 30;
 const RATE_LIMIT_WINDOW = 60 * 1000;
 const LAST_SEEN_THROTTLE = 60 * 1000;
@@ -157,7 +157,7 @@ function normalizeKey(input) {
   const cleaned = String(input).trim().toUpperCase().replace(/\s+/g, '');
   if (KEY_PATTERN.test(cleaned)) return cleaned;
   const bare = cleaned.replace(/-/g, '');
-  const match = bare.match(/^SCORPION([A-Z0-9]{16})$/);
+  const match = bare.match(/^(ZENITH)([A-Z0-9]{16})$/);
   if (match) {
     const rest = match[2];
     return match[1] + '-' + rest.slice(0, 4) + '-' + rest.slice(4, 8) + '-' +
@@ -483,7 +483,7 @@ function createKeySystem(opts) {
     }
 
     if (req.method === 'GET' && (url === '/auth/ping' || url === '/health')) {
-      sendJson(res, 200, { ok: true, service: 'scorpion-auth' });
+      sendJson(res, 200, { ok: true, service: 'zenith-auth' });
       return;
     }
 
@@ -753,7 +753,7 @@ function createKeySystem(opts) {
     },
     {
       name: 'spoofergen',
-      description: 'Generate Scorpion Spoofer license keys',
+      description: 'Generate Zenith Spoofer license keys',
       options: [
         { name: 'plan', description: 'Plan for the keys', type: 3, required: true, choices: RR_PLAN_CHOICES },
         { name: 'amount', description: 'How many keys (1-25)', type: 4, required: false, min_value: 1, max_value: 25 },
@@ -859,7 +859,7 @@ function createKeySystem(opts) {
         { name: 'Plan', value: plan, inline: true },
         { name: 'Amount', value: String(created.length), inline: true },
         { name: 'Keys', value: '```\n' + created.join('\n') + '\n```', inline: false },
-      ]).setFooter({ text: 'Scorpion' }).setTimestamp()],
+      ]).setFooter({ text: 'Zenith' }).setTimestamp()],
     });
   }
 
@@ -888,7 +888,7 @@ function createKeySystem(opts) {
         { name: 'Expires', value: rec.activatedAt ? formatStamp(rec.expiresAt) : 'starts on activation', inline: true },
         { name: 'Last seen', value: rec.lastSeen ? formatStamp(rec.lastSeen) : 'never', inline: true },
         { name: 'Note', value: rec.note || '-', inline: true },
-      ]).setFooter({ text: 'Scorpion' }).setTimestamp()],
+      ]).setFooter({ text: 'Zenith' }).setTimestamp()],
     });
   }
 
@@ -981,7 +981,7 @@ function createKeySystem(opts) {
         { name: 'Showing', value: String(Math.min(30, entries.length)), inline: true },
         { name: 'Total', value: String(entries.length), inline: true },
         { name: 'List', value: shown.slice(0, 3900), inline: false },
-      ]).setFooter({ text: 'Scorpion' }).setTimestamp()],
+      ]).setFooter({ text: 'Zenith' }).setTimestamp()],
     });
   }
 
@@ -1105,7 +1105,7 @@ function createKeySystem(opts) {
       .setColor(KEY_EMBED_COLOR)
       .setThumbnail(LOGO)
       .setDescription(
-        'A new **Scorpion** FiveM build is now live.\n\n' +
+        'A new **Zenith** FiveM build is now live.\n\n' +
         '**Download** — the site can be found in <#' + SITE_INFO_CHANNEL_ID + '>.\n' +
         '**Access** — sign in with your name and license key.'
       )
@@ -1114,7 +1114,7 @@ function createKeySystem(opts) {
         { name: 'Version', value: version ? '`v' + version + '`' : '`latest`', inline: true },
         { name: 'Status', value: '🟢 Live', inline: true }
       )
-      .setFooter({ text: 'Scorpion', iconURL: LOGO })
+      .setFooter({ text: 'Zenith', iconURL: LOGO })
       .setTimestamp();
 
     const payload = { embeds: [embed] };
@@ -1214,76 +1214,82 @@ function createKeySystem(opts) {
 const keyApi = createKeySystem({ readGist, writeGist });
 
 // ===== Colors =====
-const COLOR_LIGHT_BLUE = 0x2b2b2b;
-const COLOR_RED = 0x2b2b2b;
-const COLOR_GOLD = 0x2b2b2b;
-const COLOR_DARK = 0x2b2b2b;
+const COLOR_LIGHT_BLUE = 0xFF0000;
+const COLOR_RED = 0xFF0000;
+const COLOR_GOLD = 0xFF0000;
+const COLOR_DARK = 0xFF0000;
 
-// ===== Settings =====
-const CUSTOMER_ROLE_ID = '1564635023787950090';
-const REVIEW_CHANNEL_ID = '1568416985832890438';
-const PURCHASE_ROLE_ID = '1564415128659824731';
-const PURCHASE_LOG_CHANNEL_ID = '1564761373026681205';
-const SUGGESTIE_CHANNEL_ID = '1568755542799945909';
-const RULES_CHANNEL_ID = '1564632375336505344';
-const VERIFY_ROLE_ID = '1564415134171013154';
-const PRICING_CHANNEL_ID = '1568415867677712576';
-const RR_PRICING_CHANNEL_ID = '1572242911733612624';
-const RETRAC_PRICING_CHANNEL_ID = '1573100869396992060';
-const CS2_PRICING_CHANNEL_ID = '1573858623191388170';
-const SPOOFER_PRICING_CHANNEL_ID = '1574447228846870629';
-const TICKET_PANEL_CHANNEL_ID = '1564415332737884233';
-const TICKET_SUPPORT_ROLE_ID = '1564415128659824731';
-const SPOOFER_SUPPORT_ROLE_ID = '1564419989002256516';
-const TICKET_TAG_ROLE_ID = '1564638227204149258';
-const TICKET_TRANSCRIPT_CHANNEL_ID = '1568756706371051531';
-const LEGIT_CHANNEL_ID = '1568417066732490802';
-const VOTE_LOG_CHANNEL_ID = '1555729409535774833';
-const BAN_LOG_CHANNEL_ID = '1555729409535774833';
-const NOT_LEGIT_TICKET_CATEGORY_ID = '1568757119774097559';
-const PAYMENT_METHODS_CHANNEL_ID = '1568415315690258493';
-const PRODUCT_PANEL_CHANNEL_ID = '1568762246270681129';
-const KEY_OVERVIEW_CHANNEL_ID = '1570948087671820310';
-const FIVEM_LOG_CHANNEL_ID = '1579603150921277572';
+// ===== Settings — New Zenith server IDs =====
+const CUSTOMER_ROLE_ID = process.env.CUSTOMER_ROLE_ID || '1583226437442474187';
+const REVIEW_CHANNEL_ID = process.env.REVIEW_CHANNEL_ID || '1583226607076905141';
+const PURCHASE_ROLE_ID = process.env.PURCHASE_ROLE_ID || '1583226503166951677';
+const PURCHASE_LOG_CHANNEL_ID = process.env.PURCHASE_LOG_CHANNEL_ID || '1583226739457396848';
+const SUGGESTIE_CHANNEL_ID = process.env.SUGGESTIE_CHANNEL_ID || '1583226631730761758';
+const RULES_CHANNEL_ID = process.env.RULES_CHANNEL_ID || '1583226687783571647';
+const VERIFY_ROLE_ID = process.env.VERIFY_ROLE_ID || '1583226432195403786';
+const PRICING_CHANNEL_ID = process.env.PRICING_CHANNEL_ID || '1583226641511874630';
+const RR_PRICING_CHANNEL_ID = process.env.RR_PRICING_CHANNEL_ID || '1583226799213650151';
+const RETRAC_PRICING_CHANNEL_ID = process.env.RETRAC_PRICING_CHANNEL_ID || '1583226637657313471';
+const CS2_PRICING_CHANNEL_ID = process.env.CS2_PRICING_CHANNEL_ID || '1583226865714204873';
+const SPOOFER_PRICING_CHANNEL_ID = process.env.SPOOFER_PRICING_CHANNEL_ID || '1583226575309242398';
+const TICKET_PANEL_CHANNEL_ID = process.env.TICKET_PANEL_CHANNEL_ID || '1583226662412099775';
+const TICKET_SUPPORT_ROLE_ID = process.env.TICKET_SUPPORT_ROLE_ID || '1583226503166951677';
+const SPOOFER_SUPPORT_ROLE_ID = process.env.SPOOFER_SUPPORT_ROLE_ID || '1583226491733549057';
+const TICKET_TAG_ROLE_ID = process.env.TICKET_TAG_ROLE_ID || '1583226482250092605';
+const TICKET_TRANSCRIPT_CHANNEL_ID = process.env.TICKET_TRANSCRIPT_CHANNEL_ID || '1583226869954641961';
+const LEGIT_CHANNEL_ID = process.env.LEGIT_CHANNEL_ID || '1583226705114431590';
+const VOTE_LOG_CHANNEL_ID = process.env.VOTE_LOG_CHANNEL_ID || '1583226759912886385';
+const BAN_LOG_CHANNEL_ID = process.env.BAN_LOG_CHANNEL_ID || '1583226759912886385';
+const NOT_LEGIT_TICKET_CATEGORY_ID = process.env.NOT_LEGIT_TICKET_CATEGORY_ID || '1583226568124137623';
+const PAYMENT_METHODS_CHANNEL_ID = process.env.PAYMENT_METHODS_CHANNEL_ID || '1583226742880079984';
+const PRODUCT_PANEL_CHANNEL_ID = process.env.PRODUCT_PANEL_CHANNEL_ID || '1583226733291638854';
+const KEY_OVERVIEW_CHANNEL_ID = process.env.KEY_OVERVIEW_CHANNEL_ID || '1583226837255987271';
+// FiveM logs via webhook (see logFivemEvent below).
+const FIVEM_LOG_WEBHOOK_URL = process.env.FIVEM_LOG_WEBHOOK_URL || 'https://discord.com/api/webhooks/1567855671477800990/VO87h0JCyZLO5l3igeAFBdRwQG7e7AkxNYh-wIzQww9MaRRqqwzdoGiJrnGiaJ-oQfl9';
 // These owner/test keys are never shown in the "opened" log.
 const HIDDEN_LOG_KEYS = new Set([
-  'SCORPION-PR2K-DPCT-HHX3-UX7R',
-  'SCORPION-ZMGV-GUX6-H7AV-9JXB',
-  'SCORPION-AGD8-Q7PN-4DS8-34LA',
+  'ZENITH-PR2K-DPCT-HHX3-UX7R',
+  'ZENITH-ZMGV-GUX6-H7AV-9JXB',
+  'ZENITH-AGD8-Q7PN-4DS8-34LA',
 ]);
-const WELCOME_CHANNEL_ID = '1565405396527489134';
+const WELCOME_CHANNEL_ID = process.env.WELCOME_CHANNEL_ID || '1583226726060662984';
 const STATUS_INTERVAL = 8000;
 
 // HWID reset log + categorie
-const HWID_RESET_LOG_CHANNEL_ID = process.env.HWID_RESET_LOG_CHANNEL_ID || '1568756706371051531';
-const HWID_RESET_CATEGORY_ID = '1570957934559502386';
+const HWID_RESET_LOG_CHANNEL_ID = process.env.HWID_RESET_LOG_CHANNEL_ID || '1583226869954641961';
+const HWID_RESET_CATEGORY_ID = process.env.HWID_RESET_CATEGORY_ID || '1583226564462772406';
 
 // ===== Payment Methods =====
 const PAYMENT_METHODS = {
-  ideal:  { name: 'iDeal',        emoji: '<:ideal:1564724669129560174>' },
-  tikkie: { name: 'Tikkie',       emoji: '<:tikkie:1564724092244983958>' },
-  paypal: { name: 'PayPal',       emoji: '<:paypal:1564726369219510354>' },
-  crypto: { name: 'Crypto (LTC)', emoji: '<:ltc:1564724536979759124>' },
-  bank:   { name: 'Bank Transfer', emoji: '<:bank:1564724257164886078>' },
+  ideal:  { name: 'iDeal',        emoji: '<:ideal:1583431897642573914>' },
+  tikkie: { name: 'Tikkie',       emoji: '<:tikkie:1583432661261885502>' },
+  paypal: { name: 'PayPal',       emoji: '<:paypal:1583432601715081236>' },
+  crypto: { name: 'Crypto (LTC)', emoji: '<:ltc:1583432623089258719>' },
+  bank:   { name: 'Bank Transfer', emoji: '<:bank:1583432641292533834>' },
 };
 
+// Ticket category IDs
+const SUPPORT_TICKET_CATEGORY_ID = process.env.SUPPORT_TICKET_CATEGORY_ID || '1583226554018832598';
+const PURCHASE_TICKET_CATEGORY_ID = process.env.PURCHASE_TICKET_CATEGORY_ID || '1583226557411893412';
+const BUG_TICKET_CATEGORY_ID = process.env.BUG_TICKET_CATEGORY_ID || '1583226560939298846';
+
 const TICKET_CATEGORIES = {
-  support: { name: 'Support', prefix: 'support', categoryId: '1568757364494958712', emoji: '🎫', color: COLOR_LIGHT_BLUE },
-  purchase: { name: 'Purchase', prefix: 'purchase', categoryId: '1568757476931932202', emoji: '🛒', color: COLOR_LIGHT_BLUE },
-  bug: { name: 'Bug', prefix: 'bug', categoryId: '1568757622327222313', emoji: '⚠️', color: COLOR_RED },
+  support: { name: 'Support', prefix: 'support', categoryId: SUPPORT_TICKET_CATEGORY_ID, emoji: '🎫', color: COLOR_LIGHT_BLUE },
+  purchase: { name: 'Purchase', prefix: 'purchase', categoryId: PURCHASE_TICKET_CATEGORY_ID, emoji: '🛒', color: COLOR_LIGHT_BLUE },
+  bug: { name: 'Bug', prefix: 'bug', categoryId: BUG_TICKET_CATEGORY_ID, emoji: '⚠️', color: COLOR_RED },
   notlegit: { name: 'Not Legit Proof', prefix: 'notlegit', categoryId: NOT_LEGIT_TICKET_CATEGORY_ID, emoji: '❌', color: COLOR_RED },
   hwidreset: { name: 'HWID Reset', prefix: 'hwidreset', categoryId: HWID_RESET_CATEGORY_ID, emoji: '🔄', color: COLOR_LIGHT_BLUE },
 };
 
 // ===== Rules =====
 const RULES_TEXT =
-  "**1. PAYMENTS**\n> • Only use the official payment methods provided by Scorpion.\n> • Double-check your order and total price before paying.\n> • Fake payment proofs and fraud are strictly prohibited.\n> • Never send payments to unofficial accounts.\n\n" +
+  "**1. PAYMENTS**\n> • Only use the official payment methods provided by Zenith.\n> • Double-check your order and total price before paying.\n> • Fake payment proofs and fraud are strictly prohibited.\n> • Never send payments to unofficial accounts.\n\n" +
   "**2. ORDERS**\n> • Check your order carefully before completing your purchase.\n> • Always provide accurate information.\n> • Delivery times may vary depending on the product.\n> • Open a ticket if you experience any issues with your order.\n\n" +
   "**3. REFUNDS**\n> • Submit all refund requests through a ticket.\n> • Refund requests are handled according to applicable policies and laws.\n> • All applicable consumer rights remain valid.\n\n" +
   "**4. FRAUD AND ABUSE**\n> • Scamming, fraud, and abuse are strictly prohibited.\n> • False claims regarding payments or orders are not allowed.\n\n" +
   "**5. CUSTOMER SUPPORT**\n> • Open a ticket if you need assistance.\n> • Do not spam tickets or create multiple tickets for the same issue.\n> • Remain respectful towards staff members.\n> • Never share your passwords or sensitive information.\n\n" +
   "**6. ADVERTISING**\n> • Advertising other shops without permission is prohibited.\n> • Spam and unsolicited promotional messages are not allowed.\n> • Advertising is only permitted in designated channels.\n\n" +
-  "*Thank you for choosing Scorpion.*";
+  "*Thank you for choosing Zenith.*";
 
 // ===== Website / Discord OAuth ============================================
 // The Netlify page is static. Token exchange and role assignment happen here,
@@ -1400,7 +1406,7 @@ async function logVerification(botClient, member, session) {
       { name: 'Account age', value: accountAgeLabel(Date.now() - createdAt), inline: true },
       { name: 'Verified at', value: '<t:' + verifiedSec + ':F>', inline: false },
     )
-    .setFooter({ text: 'Scorpion verification · ' + session.uid, iconURL: LOGO })
+    .setFooter({ text: 'Zenith verification · ' + session.uid, iconURL: LOGO })
     .setTimestamp();
   await channel.send({ embeds: [embed] });
 }
@@ -1580,19 +1586,21 @@ function createSiteApi(getClient) {
   return { handleHttp };
 }
 
-// ===== FiveM cheat log =====
+// ===== FiveM cheat log (via Discord webhook) =====
 async function logFivemEvent(title, fields) {
   try {
-    const channel = await client.channels.fetch(FIVEM_LOG_CHANNEL_ID).catch(function () { return null; });
-    if (!channel || !channel.isTextBased()) return;
-    await channel.send({
-      embeds: [new EmbedBuilder()
-        .setTitle(title)
-        .setColor(COLOR_LIGHT_BLUE)
-        .setThumbnail(LOGO)
-        .addFields(fields)
-        .setFooter({ text: 'Scorpion', iconURL: LOGO })
-        .setTimestamp()],
+    if (!FIVEM_LOG_WEBHOOK_URL || FIVEM_LOG_WEBHOOK_URL === 'FILL_ME') return;
+    const embed = new EmbedBuilder()
+      .setTitle(title)
+      .setColor(COLOR_LIGHT_BLUE)
+      .setThumbnail(LOGO)
+      .addFields(fields)
+      .setFooter({ text: 'Zenith', iconURL: LOGO })
+      .setTimestamp();
+    await fetch(FIVEM_LOG_WEBHOOK_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ embeds: [embed.toJSON()] }),
     });
   } catch (e) { console.error('fivem log:', e && e.message); }
 }
@@ -1646,7 +1654,7 @@ if (SELF_URL) setInterval(() => fetch(SELF_URL).catch(() => {}), 12 * 60 * 1000)
 
 const client = new Client({
   intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers],
-  presence: { status: 'online', activities: [{ name: 'Scorpion', type: 3 }] },
+  presence: { status: 'online', activities: [{ name: 'Zenith', type: 3 }] },
 });
 client.on('error', function (e) { loginState.error = e && e.message ? e.message : String(e); });
 client.on('shardError', function (e) { loginState.error = 'shard: ' + (e && e.message ? e.message : String(e)); });
@@ -1772,6 +1780,14 @@ const commands = [
     description: 'Add all authorized members to this server (owners only)',
     options: [
       { name: 'server', description: 'Target server ID (empty = this server)', type: 3, required: false },
+    ],
+  },
+  {
+    name: 'info',
+    description: 'Show full history of a user or key (all keys, products, purchases)',
+    options: [
+      { name: 'user', description: 'Look up by Discord user', type: 6, required: false },
+      { name: 'key', description: 'Look up by license key', type: 3, required: false },
     ],
   },
   ...keyApi.commands,
@@ -1999,7 +2015,7 @@ async function checkBans() {
               await log.send({ embeds: [new EmbedBuilder()
                 .setColor(COLOR_LIGHT_BLUE)
                 .setDescription(`🔓 <@${b.userId}> auto-unbanned (temporary ban expired)`)
-                .setFooter({ text: 'Scorpion', iconURL: LOGO })
+                .setFooter({ text: 'Zenith', iconURL: LOGO })
                 .setTimestamp()] });
             }
           } catch (e) {}
@@ -2026,7 +2042,7 @@ function buildSuggestionEmbed(s) {
       { name: 'By', value: `<@${s.auteurId}>`, inline: true },
       { name: 'Votes', value: `✅ ${s.approve.length}  •  ❌ ${s.reject.length}`, inline: true }
     )
-    .setFooter({ text: 'Scorpion', iconURL: LOGO })
+    .setFooter({ text: 'Zenith', iconURL: LOGO })
     .setTimestamp(s.gestart);
 }
 function buildSuggestionRow(messageId, s) {
@@ -2056,7 +2072,7 @@ function buildLegitEmbed(votes, confirmedRejects = []) {
       (cc > 0 ? `\n> 🟢 Confirmed (with proof) — **${cc}**` : '')
     )
     .setThumbnail(LOGO)
-    .setFooter({ text: 'Scorpion', iconURL: LOGO });
+    .setFooter({ text: 'Zenith', iconURL: LOGO });
 }
 function buildLegitRow(votes) {
   return new ActionRowBuilder().addComponents(
@@ -2108,7 +2124,7 @@ async function logVote(userId, type, target) {
     const embed = new EmbedBuilder()
       .setColor(COLOR_LIGHT_BLUE)
       .setDescription(`<@${userId}> voted ${type === 'approve' ? '✅ approve' : '❌ reject'} on ${target}`)
-      .setFooter({ text: 'Scorpion', iconURL: LOGO })
+      .setFooter({ text: 'Zenith', iconURL: LOGO })
       .setTimestamp();
     await channel.send({ embeds: [embed] });
   } catch (e) {}
@@ -2269,7 +2285,7 @@ function buildOverviewPage(purchases) {
       { name: '**lifetime**', value: String(counts.lifetime), inline: true },
       { name: 'Total', value: String(sorted.length), inline: true }
     )
-    .setFooter({ text: 'Scorpion · page ' + (page + 1) + '/' + pages, iconURL: LOGO })
+    .setFooter({ text: 'Zenith · page ' + (page + 1) + '/' + pages, iconURL: LOGO })
     .setTimestamp();
 
   const components = [];
@@ -2410,7 +2426,7 @@ function buildKeyOverviewPage(keys, menuSlug) {
       { name: 'Not activated', value: String(idle), inline: true },
       { name: 'Inactive', value: String(dead), inline: true }
     )
-    .setFooter({ text: 'Scorpion · page ' + (page + 1) + '/' + pages, iconURL: LOGO })
+    .setFooter({ text: 'Zenith · page ' + (page + 1) + '/' + pages, iconURL: LOGO })
     .setTimestamp();
 
   const components = [];
@@ -2469,7 +2485,7 @@ function buildProductPanelEmbed(products) {
     .setTitle('📦 Product Management')
     .setColor(COLOR_LIGHT_BLUE)
     .setThumbnail(LOGO)
-    .setFooter({ text: 'Scorpion', iconURL: LOGO })
+    .setFooter({ text: 'Zenith', iconURL: LOGO })
     .setTimestamp();
   if (list.length === 0) {
     embed.setDescription('*No products configured yet.*\n\nUse the buttons below to add or remove products.');
@@ -2585,10 +2601,10 @@ async function updateRulesMessage() {
     const msg = await channel.messages.fetch(messageId).catch(() => null);
     if (!msg) return setupRules();
     const embed = new EmbedBuilder()
-      .setAuthor({ name: 'Scorpion RULES', iconURL: LOGO })
+      .setAuthor({ name: 'Zenith RULES', iconURL: LOGO })
       .setColor(COLOR_DARK)
-      .setDescription(`Welcome to Scorpion. Please read the rules carefully before placing an order.\n\n${RULES_TEXT}`)
-      .setFooter({ text: 'Scorpion', iconURL: LOGO })
+      .setDescription(`Welcome to Zenith. Please read the rules carefully before placing an order.\n\n${RULES_TEXT}`)
+      .setFooter({ text: 'Zenith', iconURL: LOGO })
       .setThumbnail(LOGO)
       .setTimestamp();
     const row = rulesButton(verifiedCount);
@@ -2603,10 +2619,10 @@ async function setupRules() {
     await clearBotMessages(channel);
     const verifiedCount = await getVerifiedCount();
     const embed = new EmbedBuilder()
-      .setAuthor({ name: 'Scorpion RULES', iconURL: LOGO })
+      .setAuthor({ name: 'Zenith RULES', iconURL: LOGO })
       .setColor(COLOR_DARK)
-      .setDescription(`Welcome to Scorpion. Please read the rules carefully before placing an order.\n\n${RULES_TEXT}`)
-      .setFooter({ text: 'Scorpion', iconURL: LOGO })
+      .setDescription(`Welcome to Zenith. Please read the rules carefully before placing an order.\n\n${RULES_TEXT}`)
+      .setFooter({ text: 'Zenith', iconURL: LOGO })
       .setThumbnail(LOGO)
       .setTimestamp();
     const row = rulesButton(verifiedCount);
@@ -2626,7 +2642,7 @@ function buildGiveawayEmbed(g) {
   return new EmbedBuilder()
     .setTitle('🎉 Giveaway 🎉').setColor(COLOR_LIGHT_BLUE).setThumbnail(LOGO)
     .setDescription(`**Prize:** ${g.item}\n**Winners:** ${g.winners}\n**Ends:** <t:${Math.floor(g.eindTijd / 1000)}:R>\n\nReact with 🎉 to enter!`)
-    .setFooter({ text: `Scorpion • Hosted by ${g.hostTag || 'unknown'}`, iconURL: LOGO })
+    .setFooter({ text: `Zenith • Hosted by ${g.hostTag || 'unknown'}`, iconURL: LOGO })
     .setTimestamp(g.gestart);
 }
 function buildGiveawayEndedEmbed(g, winners, isReroll = false) {
@@ -2634,7 +2650,7 @@ function buildGiveawayEndedEmbed(g, winners, isReroll = false) {
   return new EmbedBuilder()
     .setTitle(isReroll ? '🎉 Giveaway Rerolled 🎉' : '🎉 Giveaway Ended 🎉').setColor(COLOR_LIGHT_BLUE).setThumbnail(LOGO)
     .setDescription(`**Prize:** ${g.item}\n**${isReroll ? 'New winners' : 'Winners'}:** ${winnerText}\n\nCongratulations! 🎊`)
-    .setFooter({ text: 'Scorpion', iconURL: LOGO }).setTimestamp();
+    .setFooter({ text: 'Zenith', iconURL: LOGO }).setTimestamp();
 }
 async function pickWinners(message, amount) {
   const reaction = message.reactions.cache.get('🎉');
@@ -2670,8 +2686,8 @@ async function endGiveaway(messageId, channelId) {
           const user = await client.users.fetch(id);
           await user.send({ embeds: [new EmbedBuilder()
             .setTitle('🎉 You won a giveaway!').setColor(COLOR_LIGHT_BLUE).setThumbnail(LOGO)
-            .setDescription(`Congratulations! You won **${g.item}** in the **Scorpion** giveaway!`)
-            .setFooter({ text: 'Scorpion', iconURL: LOGO }).setTimestamp()] });
+            .setDescription(`Congratulations! You won **${g.item}** in the **Zenith** giveaway!`)
+            .setFooter({ text: 'Zenith', iconURL: LOGO }).setTimestamp()] });
         } catch (e) {}
       }
     } else {
@@ -2718,7 +2734,7 @@ function renderContent(content, mentions) {
   return html;
 }
 function renderEmbed(e) {
-  const color = '#2b2b2b';
+  const color = '#FF0000';
   let fields = '';
   if (e.fields?.length) {
     fields = `<div class="embed-fields">${e.fields.map(f =>
@@ -2793,7 +2809,7 @@ body { margin: 0; background: #313338; color: #dbdee1; font-family: 'gg sans', '
 .message-body { flex: 1; min-width: 0; }
 .message-header { display: flex; align-items: center; gap: 8px; margin-bottom: 2px; }
 .username { font-weight: 500; font-size: 16px; color: #fff; }
-.bot-badge { background: #2b2b2b; color: #fff; font-size: 10px; font-weight: 600; padding: 1px 4px; border-radius: 3px; }
+.bot-badge { background: #FF0000; color: #fff; font-size: 10px; font-weight: 600; padding: 1px 4px; border-radius: 3px; }
 .timestamp { color: #949ba4; font-size: 12px; }
 .message-content { color: #dbdee1; word-wrap: break-word; white-space: pre-wrap; }
 .message-content a { color: #00a8fc; text-decoration: none; }
@@ -2843,7 +2859,7 @@ async function closeTicket(channel, closerId) {
         { name: 'Closed by', value: `<@${closerId}>`, inline: true },
         { name: 'Category', value: cat ? cat.name : 'Unknown', inline: true },
         { name: 'Messages', value: `${messageCount}`, inline: true }
-      ).setFooter({ text: 'Scorpion', iconURL: LOGO }).setTimestamp();
+      ).setFooter({ text: 'Zenith', iconURL: LOGO }).setTimestamp();
     await transcriptChannel.send({ embeds: [transcriptEmbed], files: [attachment] });
   } catch (e) { console.error('transcript:', e.message); }
   await removeTicket(channel.id);
@@ -2858,14 +2874,14 @@ async function setupPricing() {
     if (!channel) return;
     await clearBotMessages(channel);
     const embed = new EmbedBuilder()
-      .setTitle('Scorpion Custom Bypass').setColor(COLOR_LIGHT_BLUE).setThumbnail(LOGO)
+      .setTitle('Zenith Custom Bypass').setColor(COLOR_LIGHT_BLUE).setThumbnail(LOGO)
       .setDescription('> Premium external cheat with advanced bypass.\n> ⚡ Fast delivery • 🔒 Safe • 🕐 24/7 Support')
       .addFields(
         { name: '💰 Pricing', value: '```\n1 Week    →  €5.00\n1 Month   →  €10.00\nLifetime  →  €30.00\n```', inline: false },
         { name: '🛡️ Product', value: '> • External Cheat\n> • Advanced bypass\n> • Daily Updates\n> • Easy to use interface\n> • 24/7 Support', inline: false },
         { name: '👥 Group Deals', value: '```\nDuo    →  €17.50 per person\nTrio   →  €12.50 per person\nSquad  →  €10 per person\n```', inline: false }
       )
-      .setFooter({ text: 'Scorpion', iconURL: LOGO });
+      .setFooter({ text: 'Zenith', iconURL: LOGO });
     await channel.send({ embeds: [embed] });
   } catch (e) { console.error('setupPricing:', e.message); }
 }
@@ -2877,13 +2893,13 @@ async function setupRRPriceList() {
     if (!channel) return;
 
     const embed = new EmbedBuilder()
-      .setTitle('Scorpion Rob Run External')
+      .setTitle('Zenith Rob Run External')
       .setColor(COLOR_LIGHT_BLUE)
       .setThumbnail(LOGO)
       .addFields(
         { name: '💰 Pricing', value: '```\n1 Month   →  €5.0\nLifetime  →  €10.-\n```', inline: false }
       )
-      .setFooter({ text: 'Scorpion', iconURL: LOGO });
+      .setFooter({ text: 'Zenith', iconURL: LOGO });
 
     const messageId = (await readGist()).rrPricingMessageId;
     if (messageId) {
@@ -2908,13 +2924,13 @@ async function setupRetracPriceList() {
     if (!channel) return;
 
     const embed = new EmbedBuilder()
-      .setTitle('Scorpion Retrac External')
+      .setTitle('Zenith Retrac External')
       .setColor(COLOR_LIGHT_BLUE)
       .setThumbnail(LOGO)
       .addFields(
         { name: '💰 Pricing', value: '```\n1 Month   →  €7.50\nLifetime  →  €15.-\n```', inline: false }
       )
-      .setFooter({ text: 'Scorpion', iconURL: LOGO });
+      .setFooter({ text: 'Zenith', iconURL: LOGO });
 
     const messageId = (await readGist()).retracPricingMessageId;
     if (messageId) {
@@ -2939,13 +2955,13 @@ async function setupCS2PriceList() {
     if (!channel) return;
 
     const embed = new EmbedBuilder()
-      .setTitle('Scorpion CS2')
+      .setTitle('Zenith CS2')
       .setColor(COLOR_LIGHT_BLUE)
       .setThumbnail(LOGO)
       .addFields(
         { name: '💰 Pricing', value: '```\n1 Month   →  €5.00\nLifetime  →  €10.-\n```', inline: false }
       )
-      .setFooter({ text: 'Scorpion', iconURL: LOGO });
+      .setFooter({ text: 'Zenith', iconURL: LOGO });
 
     const messageId = (await readGist()).cs2PricingMessageId;
     if (messageId) {
@@ -2963,21 +2979,21 @@ async function setupCS2PriceList() {
   } catch (e) { console.error('setupCS2PriceList:', e.message); }
 }
 
-// ===== Scorpion Spoofer pricing =====
+// ===== Zenith Spoofer pricing =====
 async function setupSpooferPriceList() {
   try {
     const channel = await client.channels.fetch(SPOOFER_PRICING_CHANNEL_ID).catch(() => null);
     if (!channel) return;
 
     const embed = new EmbedBuilder()
-      .setTitle('Scorpion Spoofer')
+      .setTitle('Zenith Spoofer')
       .setColor(COLOR_LIGHT_BLUE)
       .setThumbnail(LOGO)
       .setDescription('> perm spoofer spoof on every game like fortnite, robrun etc!')
       .addFields(
         { name: '💰 Pricing', value: '```\n1 Month   →  €10.00\nLifetime  →  €20.-\n```', inline: false }
       )
-      .setFooter({ text: 'Scorpion', iconURL: LOGO });
+      .setFooter({ text: 'Zenith', iconURL: LOGO });
 
     const messageId = (await readGist()).spooferPricingMessageId;
     if (messageId) {
@@ -3004,7 +3020,7 @@ async function setupTicketPanel() {
     const embed = new EmbedBuilder()
       .setTitle('Tickets').setColor(COLOR_LIGHT_BLUE)
       .setDescription('Choose a category below to open a ticket.\n\n> ⚡ Fast delivery\n> 🔒 Safe & reliable\n> 🕐 24/7 Support')
-      .setThumbnail(LOGO).setFooter({ text: 'Scorpion', iconURL: LOGO });
+      .setThumbnail(LOGO).setFooter({ text: 'Zenith', iconURL: LOGO });
     const menu = new StringSelectMenuBuilder()
       .setCustomId('ticket_category_select').setPlaceholder('Category...')
       .addOptions([
@@ -3085,7 +3101,7 @@ async function createTicket(guild, user, categoryKey, extraData = {}) {
     .setDescription(categoryKey === 'hwidreset'
       ? `<@${user.id}> requested an HWID reset. Staff: run \`/keyreset <key>\` in this ticket.`
       : `<@${user.id}> — describe your question below.`)
-    .setFooter({ text: 'Scorpion', iconURL: LOGO }).setTimestamp();
+    .setFooter({ text: 'Zenith', iconURL: LOGO }).setTimestamp();
 
   if (extraData.hwidKey) {
     embed.addFields({ name: 'License key', value: '`' + extraData.hwidKey + '`', inline: false });
@@ -3111,7 +3127,7 @@ async function createTicket(guild, user, categoryKey, extraData = {}) {
 
 // ===== Command logging =====
 // Every slash command is recorded here, including denied ones. Keys in options are masked.
-const COMMAND_LOG_CHANNEL_ID = process.env.COMMAND_LOG_CHANNEL_ID || '1555729409535774833';
+const COMMAND_LOG_CHANNEL_ID = process.env.COMMAND_LOG_CHANNEL_ID || '1583226759912886385';
 
 function commandOptionsText(i) {
   try {
@@ -3141,7 +3157,7 @@ async function logCommand(i) {
         { name: 'Channel', value: i.channelId ? '<#' + i.channelId + '>' : 'DM', inline: true },
         { name: 'Server', value: i.guild ? i.guild.name : 'DM', inline: true }
       )
-      .setFooter({ text: 'Scorpion · ' + i.user.id, iconURL: LOGO })
+      .setFooter({ text: 'Zenith · ' + i.user.id, iconURL: LOGO })
       .setTimestamp();
     await channel.send({ embeds: [embed] });
   } catch (e) { console.error('logCommand:', e && e.message); }
@@ -3177,6 +3193,151 @@ client.on('interactionCreate', async (i) => {
       await writeGist(d);
       await i.editReply({ content: '✅ Name saved for `' + key + '`: **' + name + '**. It will show when the loader opens.' });
     } catch (e) { await i.editReply({ content: '❌ Error: ' + e.message }); }
+    return;
+  }
+
+  // ===== /info — full history lookup by user or key =====
+  if (i.isChatInputCommand() && i.commandName === 'info') {
+    if (!KEY_ADMIN_IDS.has(i.user.id) && !(i.member && i.member.roles.cache.has(SPOOFER_SUPPORT_ROLE_ID))) {
+      return i.reply({ content: '❌ You are not allowed to use this command.', ephemeral: true });
+    }
+    await i.deferReply({ ephemeral: true });
+    try {
+      const data = await readGist();
+      const allKeys = data.keys || {};
+      const allPurchases = data.purchases || [];
+      const targetUser = i.options.getUser('user');
+      const rawKey = i.options.getString('key');
+
+      if (!targetUser && !rawKey) {
+        return i.editReply({ content: '⚠️ Geef een user of key op.' });
+      }
+
+      // If a key is given, find the user linked to it and show everything.
+      let lookupUserId = targetUser ? targetUser.id : null;
+      let lookupKey = rawKey ? keyApi.normalizeKey(rawKey) : null;
+
+      // Build the response embeds.
+      const embeds = [];
+
+      // --- KEY LOOKUP ---
+      if (lookupKey) {
+        const rec = allKeys[lookupKey];
+        if (!rec) {
+          return i.editReply({ content: '⚠️ Key `' + lookupKey + '` not found.' });
+        }
+        const menu = MENUS[keyMenuOf(rec)];
+        embeds.push(new EmbedBuilder()
+          .setTitle('🔑 Key Info: ' + lookupKey)
+          .setColor(0xFF0000)
+          .addFields(
+            { name: 'Status', value: keyStatusOf(rec), inline: true },
+            { name: 'Product', value: menu ? menu.name : 'FiveM', inline: true },
+            { name: 'Plan', value: rec.plan || '?', inline: true },
+            { name: 'Username', value: rec.username || '-', inline: true },
+            { name: 'HWID', value: '`' + maskHwid(rec.hwid) + '`', inline: true },
+            { name: 'HWID resets', value: String(rec.hwidResets || 0), inline: true },
+            { name: 'Created', value: formatStamp(rec.createdAt), inline: true },
+            { name: 'Created by', value: rec.createdBy ? '<@' + rec.createdBy + '>' : '-', inline: true },
+            { name: 'Activated', value: rec.activatedAt ? formatStamp(rec.activatedAt) : 'not activated', inline: true },
+            { name: 'Expires', value: rec.activatedAt ? formatStamp(rec.expiresAt) : 'starts on activation', inline: true },
+            { name: 'Last seen', value: rec.lastSeen ? formatStamp(rec.lastSeen) : 'never', inline: true },
+            { name: 'Note', value: rec.note || '-', inline: true },
+          )
+          .setFooter({ text: 'Zenith', iconURL: LOGO })
+          .setTimestamp()
+        );
+
+        // Find the user who bought this key (from purchases).
+        if (!lookupUserId) {
+          const purchase = allPurchases.find(function (p) { return p.key === lookupKey; });
+          if (purchase) lookupUserId = purchase.userId;
+          // Also check if key's createdBy matches a user with other keys.
+        }
+      }
+
+      // --- USER LOOKUP (all keys + all purchases) ---
+      if (lookupUserId) {
+        // All keys for this user (by username match via purchases, or createdBy for admins).
+        const userPurchases = allPurchases.filter(function (p) { return p.userId === lookupUserId; });
+
+        // Find all keys linked to this user: through purchases, or keys where username matches.
+        const userKeySet = new Set();
+        for (const p of userPurchases) {
+          if (p.key) userKeySet.add(p.key);
+        }
+        // Also search keys where the HWID was bound by this user (createdBy or username).
+        for (const [k, rec] of Object.entries(allKeys)) {
+          // Check if any purchase links this key to the user.
+          if (userKeySet.has(k)) continue;
+          // Check if the createdBy is for this user (admin generated for them).
+          const matchPurchase = allPurchases.find(function (p) { return p.key === k && p.userId === lookupUserId; });
+          if (matchPurchase) userKeySet.add(k);
+        }
+
+        // Purchase history embed.
+        if (userPurchases.length > 0) {
+          const purchaseLines = userPurchases.map(function (p) {
+            const remaining = formatRemaining(p.eindTijd === undefined ? null : p.eindTijd);
+            const keyStr = p.key ? '`' + p.key + '`' : 'no key';
+            return '**' + (p.productName || '?') + '** — ' + (p.plan || '?') + ' — ' + remaining + '\n' + keyStr;
+          });
+
+          const purchaseEmbed = new EmbedBuilder()
+            .setTitle('🛒 Purchase History — <@' + lookupUserId + '>')
+            .setColor(0xFF0000)
+            .setDescription(purchaseLines.join('\n\n').slice(0, 4000) || '*No purchases.*')
+            .addFields({ name: 'Total purchases', value: String(userPurchases.length), inline: true })
+            .setFooter({ text: 'Zenith', iconURL: LOGO })
+            .setTimestamp();
+          embeds.push(purchaseEmbed);
+        }
+
+        // All keys embed (may include keys not in current purchases — expired/removed).
+        const allUserKeys = [];
+        for (const [k, rec] of Object.entries(allKeys)) {
+          if (userKeySet.has(k)) allUserKeys.push([k, rec]);
+        }
+
+        if (allUserKeys.length > 0) {
+          const keyLines = allUserKeys.map(function (entry) {
+            const k = entry[0];
+            const rec = entry[1];
+            const menu = MENUS[keyMenuOf(rec)];
+            const status = keyStatusOf(rec);
+            let time;
+            if (!rec.activatedAt) time = 'not started';
+            else if (rec.expiresAt === null || rec.expiresAt === undefined) time = 'Lifetime';
+            else time = formatRemaining(rec.expiresAt);
+            return '`' + k + '`\n' + (menu ? menu.name : 'FiveM') + ' · ' + status + ' · ' + (rec.plan || '?') + ' · ' + time;
+          });
+
+          const keysEmbed = new EmbedBuilder()
+            .setTitle('🔑 All Keys — <@' + lookupUserId + '>')
+            .setColor(0xFF0000)
+            .setDescription(keyLines.join('\n\n').slice(0, 4000) || '*No keys.*')
+            .addFields({ name: 'Total keys', value: String(allUserKeys.length), inline: true })
+            .setFooter({ text: 'Zenith', iconURL: LOGO })
+            .setTimestamp();
+          embeds.push(keysEmbed);
+        }
+
+        if (embeds.length === 0 || (embeds.length === 1 && lookupKey)) {
+          embeds.push(new EmbedBuilder()
+            .setTitle('ℹ️ User Info — <@' + lookupUserId + '>')
+            .setColor(0xFF0000)
+            .setDescription('No keys or purchases found for this user.')
+            .setFooter({ text: 'Zenith', iconURL: LOGO })
+            .setTimestamp()
+          );
+        }
+      }
+
+      await i.editReply({ embeds: embeds.slice(0, 10) });
+    } catch (e) {
+      console.error('/info error:', e.message);
+      await i.editReply({ content: '❌ Error: ' + e.message });
+    }
     return;
   }
 
@@ -3234,13 +3395,13 @@ client.on('interactionCreate', async (i) => {
           { name: 'Key', value: `\`\`\`${key}\`\`\``, inline: false },
           { name: 'Expires', value: endTime === null ? 'Never (Lifetime)' : `<t:${Math.floor(endTime/1000)}:F> (<t:${Math.floor(endTime/1000)}:R>)`, inline: false }
         )
-        .setFooter({ text: 'Scorpion', iconURL: LOGO }).setTimestamp();
+        .setFooter({ text: 'Zenith', iconURL: LOGO }).setTimestamp();
       await i.editReply({ embeds: [embed] });
       try {
         const dmEmbed = new EmbedBuilder()
           .setTitle('Thank you for your purchase!').setColor(COLOR_LIGHT_BLUE).setThumbnail(LOGO)
           .setDescription(`Hey <@${targetUser.id}>,\n\nThanks for purchasing the **${planText} Plan** for **${productName}**!\n\nHere is your key:\n\`\`\`${key}\`\`\`\nKeep it safe! 💙`)
-          .setFooter({ text: 'Scorpion', iconURL: LOGO }).setTimestamp();
+          .setFooter({ text: 'Zenith', iconURL: LOGO }).setTimestamp();
         await targetUser.send({ embeds: [dmEmbed] });
       } catch (e) {}
     } catch (e) { await i.editReply({ content: `Error: ${e.message}` }); }
@@ -3272,7 +3433,7 @@ client.on('interactionCreate', async (i) => {
           `<@${customerId}>, please confirm if you have successfully received your delivery.\n\n` +
           `If you click **Yes**, a review will be automatically posted in <#${REVIEW_CHANNEL_ID}>.`
         )
-        .setFooter({ text: 'Scorpion', iconURL: LOGO })
+        .setFooter({ text: 'Zenith', iconURL: LOGO })
         .setTimestamp();
 
       const confirmRow = new ActionRowBuilder().addComponents(
@@ -3315,7 +3476,7 @@ client.on('interactionCreate', async (i) => {
           { name: 'Customer', value: `<@${targetUser.id}>`, inline: true },
           { name: 'Products removed', value: existing.map(e => e.productName).join(', '), inline: false },
           { name: 'Roles removed', value: `${rolesRemoved}`, inline: true }
-        ).setFooter({ text: 'Scorpion', iconURL: LOGO }).setTimestamp();
+        ).setFooter({ text: 'Zenith', iconURL: LOGO }).setTimestamp();
       await i.editReply({ embeds: [embed] });
     } catch (e) { await i.editReply({ content: `Error: ${e.message}` }); }
     return;
@@ -3327,7 +3488,7 @@ client.on('interactionCreate', async (i) => {
     const text = i.options.getString('tekst');
     try {
       const channel = await client.channels.fetch(SUGGESTIE_CHANNEL_ID);
-      const placeholder = new EmbedBuilder().setTitle('New Suggestion').setColor(COLOR_LIGHT_BLUE).setThumbnail(LOGO).setDescription('Loading...').setFooter({ text: 'Scorpion', iconURL: LOGO }).setTimestamp();
+      const placeholder = new EmbedBuilder().setTitle('New Suggestion').setColor(COLOR_LIGHT_BLUE).setThumbnail(LOGO).setDescription('Loading...').setFooter({ text: 'Zenith', iconURL: LOGO }).setTimestamp();
       const msg = await channel.send({ embeds: [placeholder] });
       const suggestions = await getSuggestions();
       suggestions[msg.id] = { tekst: text, auteurId: i.user.id, approve: [], reject: [], gestart: Date.now() };
@@ -3584,10 +3745,10 @@ client.on('interactionCreate', async (i) => {
       try {
         await targetUser.send({ embeds: [new EmbedBuilder().setTitle('You have been banned').setColor(COLOR_RED).setThumbnail(LOGO)
           .addFields(
-            { name: 'Server', value: 'Scorpion', inline: true },
+            { name: 'Server', value: 'Zenith', inline: true },
             { name: 'Duration', value: durationMs ? formatShortDuration(durationMs) : 'Permanent', inline: true },
             { name: 'Reason', value: reason, inline: false }
-          ).setFooter({ text: 'Scorpion', iconURL: LOGO }).setTimestamp()] });
+          ).setFooter({ text: 'Zenith', iconURL: LOGO }).setTimestamp()] });
       } catch (e) {}
       await guild.bans.create(targetUser.id, { reason: `${reason} | by ${i.user.tag}` });
       if (durationMs) await addTemporaryBan(targetUser.id, GUILD_ID, Date.now() + durationMs);
@@ -3600,7 +3761,7 @@ client.on('interactionCreate', async (i) => {
             { name: 'Moderator', value: `<@${i.user.id}>`, inline: true },
             { name: 'Duration', value: durationMs ? formatShortDuration(durationMs) : 'Permanent', inline: true },
             { name: 'Reason', value: reason, inline: false }
-          ).setFooter({ text: 'Scorpion', iconURL: LOGO }).setTimestamp()] });
+          ).setFooter({ text: 'Zenith', iconURL: LOGO }).setTimestamp()] });
       } catch (e) {}
       await i.editReply({ content: `✅ Banned <@${targetUser.id}>${durationMs ? ` for ${formatShortDuration(durationMs)}` : ' permanently'}.` });
     } catch (e) { await i.editReply({ content: `Error: ${e.message}` }); }
@@ -3627,7 +3788,7 @@ client.on('interactionCreate', async (i) => {
             { name: 'User', value: `${existingBan.user.tag} (<@${userId}>)`, inline: false },
             { name: 'Moderator', value: `<@${i.user.id}>`, inline: true },
             { name: 'Reason', value: reason, inline: false }
-          ).setFooter({ text: 'Scorpion', iconURL: LOGO }).setTimestamp()] });
+          ).setFooter({ text: 'Zenith', iconURL: LOGO }).setTimestamp()] });
       } catch (e) {}
       await i.editReply({ content: `✅ Unbanned ${existingBan.user.tag}.` });
     } catch (e) { await i.editReply({ content: `Error: ${e.message}` }); }
@@ -3726,7 +3887,7 @@ client.on('interactionCreate', async (i) => {
         const input1 = new TextInputBuilder()
           .setCustomId('hwid_key')
           .setLabel('Your license key')
-          .setPlaceholder('SCORPION-XXXX-XXXX-XXXX-XXXX')
+          .setPlaceholder('ZENITH-XXXX-XXXX-XXXX-XXXX')
           .setStyle(TextInputStyle.Short)
           .setRequired(true)
           .setMinLength(10)
@@ -3947,7 +4108,7 @@ client.on('interactionCreate', async (i) => {
       const key = keyApi.normalizeKey(rawKey);
 
       if (!KEY_PATTERN.test(key)) {
-        return i.reply({ content: '⚠️ Invalid key format. Example: `SCORPION-XXXX-XXXX-XXXX-XXXX`.', ephemeral: true });
+        return i.reply({ content: '⚠️ Invalid key format. Example: `ZENITH-XXXX-XXXX-XXXX-XXXX`.', ephemeral: true });
       }
 
       await i.deferReply({ ephemeral: true });
@@ -4060,7 +4221,7 @@ client.on('interactionCreate', async (i) => {
             { name: 'Customer', value: `<@${customerId}>`, inline: true }
           )
           .setDescription('✅ Verified purchase — thank you for your review!')
-          .setFooter({ text: 'Scorpion', iconURL: LOGO })
+          .setFooter({ text: 'Zenith', iconURL: LOGO })
           .setTimestamp();
 
         const reviewChannel = await client.channels.fetch(REVIEW_CHANNEL_ID).catch(() => null);
@@ -4169,7 +4330,7 @@ client.on('interactionCreate', async (i) => {
         const promptEmbed = new EmbedBuilder()
           .setTitle('Upload proof').setColor(COLOR_RED).setThumbnail(LOGO)
           .setDescription(`Please upload your proof here (screenshots, video, files).\n\nStaff will review it and click **Positive** or **False**.`)
-          .setFooter({ text: 'Scorpion', iconURL: LOGO }).setTimestamp();
+          .setFooter({ text: 'Zenith', iconURL: LOGO }).setTimestamp();
         const closeRow = new ActionRowBuilder().addComponents(
           new ButtonBuilder().setCustomId('ticket_close').setLabel('Close').setEmoji('🔒').setStyle(ButtonStyle.Danger)
         );
@@ -4201,13 +4362,13 @@ client.on('interactionCreate', async (i) => {
           await refreshLegitPoll();
           await i.channel.send({ embeds: [new EmbedBuilder().setTitle('✅ Reviewed: Positive').setColor(COLOR_LIGHT_BLUE).setThumbnail(LOGO)
             .setDescription(`Proof from <@${targetUserId}> is **valid**. ❌ vote added.\nReviewed by: <@${i.user.id}>`)
-            .setFooter({ text: 'Scorpion', iconURL: LOGO }).setTimestamp()] });
+            .setFooter({ text: 'Zenith', iconURL: LOGO }).setTimestamp()] });
           await i.editReply({ content: '✅ Positive.' });
         } else {
           await setNotLegitStatus(i.channelId, 'false');
           await i.channel.send({ embeds: [new EmbedBuilder().setTitle('❌ Reviewed: False').setColor(COLOR_RED).setThumbnail(LOGO)
             .setDescription(`Proof from <@${targetUserId}> is **not valid**. No vote added.\nReviewed by: <@${i.user.id}>`)
-            .setFooter({ text: 'Scorpion', iconURL: LOGO }).setTimestamp()] });
+            .setFooter({ text: 'Zenith', iconURL: LOGO }).setTimestamp()] });
           await i.editReply({ content: '❌ False.' });
         }
       } catch (e) { try { await i.editReply({ content: `Error: ${e.message}` }); } catch (_) {} }
@@ -4256,7 +4417,7 @@ client.on('guildMemberAdd', async (member) => {
     const channel = await client.channels.fetch(WELCOME_CHANNEL_ID).catch(() => null);
     if (!channel) return;
     const embed = new EmbedBuilder()
-      .setTitle('Welcome to Scorpion!')
+      .setTitle('Welcome to Zenith!')
       .setColor(COLOR_LIGHT_BLUE)
       .setThumbnail(member.user.displayAvatarURL({ dynamic: true }))
       .setDescription(
