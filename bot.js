@@ -135,7 +135,7 @@ function hasLimitedPlans(name) {
   return isRobRunProduct(name) || isRetracProduct(name) || isCs2Product(name);
 }
 
-const KEY_EMBED_COLOR = 0xFF0000;
+const KEY_EMBED_COLOR = 0x8B0000;
 const RATE_LIMIT_MAX = 30;
 const RATE_LIMIT_WINDOW = 60 * 1000;
 const LAST_SEEN_THROTTLE = 60 * 1000;
@@ -1214,10 +1214,10 @@ function createKeySystem(opts) {
 const keyApi = createKeySystem({ readGist, writeGist });
 
 // ===== Colors =====
-const COLOR_LIGHT_BLUE = 0xFF0000;
-const COLOR_RED = 0xFF0000;
-const COLOR_GOLD = 0xFF0000;
-const COLOR_DARK = 0xFF0000;
+const COLOR_LIGHT_BLUE = 0x8B0000;
+const COLOR_RED = 0x8B0000;
+const COLOR_GOLD = 0x8B0000;
+const COLOR_DARK = 0x8B0000;
 
 // ===== Settings — New Zenith server IDs =====
 const CUSTOMER_ROLE_ID = process.env.CUSTOMER_ROLE_ID || '1583226437442474187';
@@ -2734,7 +2734,7 @@ function renderContent(content, mentions) {
   return html;
 }
 function renderEmbed(e) {
-  const color = '#FF0000';
+  const color = '#8B0000';
   let fields = '';
   if (e.fields?.length) {
     fields = `<div class="embed-fields">${e.fields.map(f =>
@@ -2809,7 +2809,7 @@ body { margin: 0; background: #313338; color: #dbdee1; font-family: 'gg sans', '
 .message-body { flex: 1; min-width: 0; }
 .message-header { display: flex; align-items: center; gap: 8px; margin-bottom: 2px; }
 .username { font-weight: 500; font-size: 16px; color: #fff; }
-.bot-badge { background: #FF0000; color: #fff; font-size: 10px; font-weight: 600; padding: 1px 4px; border-radius: 3px; }
+.bot-badge { background: #8B0000; color: #fff; font-size: 10px; font-weight: 600; padding: 1px 4px; border-radius: 3px; }
 .timestamp { color: #949ba4; font-size: 12px; }
 .message-content { color: #dbdee1; word-wrap: break-word; white-space: pre-wrap; }
 .message-content a { color: #00a8fc; text-decoration: none; }
@@ -3229,7 +3229,7 @@ client.on('interactionCreate', async (i) => {
         const menu = MENUS[keyMenuOf(rec)];
         embeds.push(new EmbedBuilder()
           .setTitle('🔑 Key Info: ' + lookupKey)
-          .setColor(0xFF0000)
+          .setColor(0x8B0000)
           .addFields(
             { name: 'Status', value: keyStatusOf(rec), inline: true },
             { name: 'Product', value: menu ? menu.name : 'FiveM', inline: true },
@@ -3285,7 +3285,7 @@ client.on('interactionCreate', async (i) => {
 
           const purchaseEmbed = new EmbedBuilder()
             .setTitle('🛒 Purchase History — <@' + lookupUserId + '>')
-            .setColor(0xFF0000)
+            .setColor(0x8B0000)
             .setDescription(purchaseLines.join('\n\n').slice(0, 4000) || '*No purchases.*')
             .addFields({ name: 'Total purchases', value: String(userPurchases.length), inline: true })
             .setFooter({ text: 'Zenith', iconURL: LOGO })
@@ -3314,7 +3314,7 @@ client.on('interactionCreate', async (i) => {
 
           const keysEmbed = new EmbedBuilder()
             .setTitle('🔑 All Keys — <@' + lookupUserId + '>')
-            .setColor(0xFF0000)
+            .setColor(0x8B0000)
             .setDescription(keyLines.join('\n\n').slice(0, 4000) || '*No keys.*')
             .addFields({ name: 'Total keys', value: String(allUserKeys.length), inline: true })
             .setFooter({ text: 'Zenith', iconURL: LOGO })
@@ -3325,7 +3325,7 @@ client.on('interactionCreate', async (i) => {
         if (embeds.length === 0 || (embeds.length === 1 && lookupKey)) {
           embeds.push(new EmbedBuilder()
             .setTitle('ℹ️ User Info — <@' + lookupUserId + '>')
-            .setColor(0xFF0000)
+            .setColor(0x8B0000)
             .setDescription('No keys or purchases found for this user.')
             .setFooter({ text: 'Zenith', iconURL: LOGO })
             .setTimestamp()
