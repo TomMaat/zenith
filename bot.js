@@ -4437,6 +4437,40 @@ client.on('guildMemberAdd', async (member) => {
 client.on('guildMemberRemove', async (member) => {
   if (member.guild.id !== GUILD_ID) return;
   try {
+    const wasCustomer = member.roles.cache.has(CUSTOMER_ROLE_ID);
+    if (wasCustomer) {
+      const roles = member.roles.cache
+        .filter(r => r.id !== member.guild.id)
+        .map(r => r.name)
+        .join(', ') || 'Geen';
+      const data = await readGist();
+      const keys = data.keys || {};
+      const userKeys = Object.entries(keys)
+        .filter(([, v]) => v.purchasedBy === member.id || v.userId === member.id)
+        .map(([k, v]) => {
+          const menu = MENUS[keyMenuOf(v)];
+          const product = menu ? menu.name : 'FiveM';
+          const status = v.banned ? 'Banned' : v.active ? 'Active' : 'Inactive';
+          return '`' + k + '` — ' + product + ' (' + status + ')';
+        });
+      const purchases = data.purchases || [];
+      const userPurchases = purchases.filter(p => p.userId === member.id);
+      const purchaseLines = userPurchases.map(p => p.product + ' — ' + (p.plan || 'unknown'));
+      const embed = new EmbedBuilder()
+        .setTitle('🚪 Customer Left')
+        .setColor(0x8B0000)
+        .setThumbnail(member.displayAvatarURL({ size: 128 }))
+        .addFields(
+          { name: 'User', value: member.user.tag + ' (`' + member.id + '`)', inline: false },
+          { name: 'Roles', value: roles, inline: false },
+          { name: 'Keys (' + userKeys.length + ')', value: userKeys.length ? userKeys.join('\n') : 'Geen keys', inline: false },
+          { name: 'Purchases (' + userPurchases.length + ')', value: purchaseLines.length ? purchaseLines.join('\n') : 'Geen purchases', inline: false },
+        )
+        .setFooter({ text: 'Zenith', iconURL: LOGO })
+        .setTimestamp();
+      const logCh = await client.channels.fetch(BAN_LOG_CHANNEL_ID).catch(() => null);
+      if (logCh) await logCh.send({ embeds: [embed] });
+    }
     const purchases = await getPurchases();
     const had = purchases.find(p => p.userId === member.id);
     if (!had) return;
