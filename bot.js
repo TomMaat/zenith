@@ -1811,14 +1811,20 @@ const rest = new REST({ version: '10' }).setToken(TOKEN);
 })();
 
 // ===== Gist =====
+// Short-lived in-memory gist cache to avoid burning the GitHub API rate limit.
+let gistCache = null;
+let gistCacheAt = 0;
+const GIST_CACHE_MS = 4000;
+
 async function readGist() {
+  if (gistCache && Date.now() - gistCacheAt < GIST_CACHE_MS) return structuredClone(gistCache);
   const res = await fetch(`https://api.github.com/gists/${GIST_ID}`, {
     headers: { Authorization: `Bearer ${GITHUB_TOKEN}`, Accept: 'application/vnd.github+json' },
   });
   if (!res.ok) throw new Error(`Gist read failed: ${res.status}`);
   const data = await res.json();
   const parsed = JSON.parse(data.files['zenith.json'].content);
-  return {
+  const out = {
     reviewCounter: parsed.reviewCounter || 0,
     purchases: parsed.purchases || [],
     suggestions: parsed.suggestions || {},
@@ -1845,6 +1851,9 @@ async function readGist() {
     hwidResetRequests: parsed.hwidResetRequests || [],
     joinTokens: parsed.joinTokens || {},
   };
+  gistCache = out;
+  gistCacheAt = Date.now();
+  return structuredClone(out);
 }
 async function writeGist(data) {
   const body = JSON.stringify({ files: { 'zenith.json': { content: JSON.stringify(data, null, 2) } } });
@@ -1855,7 +1864,11 @@ async function writeGist(data) {
       headers: { Authorization: `Bearer ${GITHUB_TOKEN}`, Accept: 'application/vnd.github+json', 'Content-Type': 'application/json' },
       body,
     });
-    if (res.ok) return;
+    if (res.ok) {
+      gistCache = structuredClone(data);
+      gistCacheAt = Date.now();
+      return;
+    }
     const text = await res.text().catch(function () { return ''; });
     if (res.status === 403 && attempt < 2 && /rate limit/i.test(text)) continue;
     throw new Error(`Gist write failed: ${res.status}${text ? ' ' + text.slice(0, 140) : ''}`);
@@ -1988,7 +2001,7 @@ async function checkBans() {
     if (changed) await saveBans(bans.filter(b => b.eindTijd > now));
   } catch (e) { console.error('checkBans:', e.message); }
 }
-function startBanInterval() { checkBans(); setInterval(checkBans, 60000); }
+function startBanInterval() { checkBans(); setInterval(checkBans, 180000); }
 
 // ===== Suggestions =====
 const getSuggestions = async () => (await readGist()).suggestions;
@@ -2140,7 +2153,7 @@ async function refreshCounterCache() { try { cachedReviewCounter = await getRevi
 function startStatusInterval() {
   refreshCounterCache();
   updateStatus();
-  setInterval(refreshCounterCache, 60000);
+  setInterval(refreshCounterCache, 180000);
   setInterval(updateStatus, STATUS_INTERVAL);
 }
 
@@ -2175,7 +2188,7 @@ async function checkRoleExpiry() {
     }
   } catch (e) { console.error('checkRoleExpiry:', e.message); }
 }
-function startExpiryInterval() { checkRoleExpiry(); setInterval(checkRoleExpiry, 60000); }
+function startExpiryInterval() { checkRoleExpiry(); setInterval(checkRoleExpiry, 180000); }
 
 // ===== Clear bot messages =====
 async function clearBotMessages(channel) {
@@ -2298,7 +2311,7 @@ async function restartOverview() {
     await setOverviewMessageId(newMsg.id);
   } catch (e) { console.error('restartOverview:', e.message); }
 }
-function startOverviewInterval() { updateOverview(); setInterval(updateOverview, 60000); }
+function startOverviewInterval() { updateOverview(); setInterval(updateOverview, 180000); }
 
 // ===== Key overview =====
 // One message per menu in the key channel, each with its own embed and
@@ -2438,7 +2451,7 @@ async function updateKeyOverview() {
   } catch (e) { console.error('updateKeyOverview:', e.message); }
 }
 
-function startKeyOverviewInterval() { updateKeyOverview(); setInterval(updateKeyOverview, 60000); }
+function startKeyOverviewInterval() { updateKeyOverview(); setInterval(updateKeyOverview, 180000); }
 
 // ===== Product Paneel =====
 function buildProductPanelEmbed(products) {
@@ -2476,10 +2489,18 @@ async function setupProductPanel() {
   try {
     const channel = await client.channels.fetch(PRODUCT_PANEL_CHANNEL_ID).catch(() => null);
     if (!channel) return console.error('Product panel channel not found');
-    await clearBotMessages(channel);
     const products = await getProducts();
     const embed = buildProductPanelEmbed(products);
     const rows = buildProductPanelRows();
+    const messageId = await getProductPanelMessageId();
+    if (messageId) {
+      const existing = await channel.messages.fetch(messageId).catch(() => null);
+      if (existing && existing.author.id === client.user.id) {
+        await existing.edit({ embeds: [embed], components: rows });
+        return;
+      }
+    }
+    await clearBotMessages(channel);
     const msg = await channel.send({ embeds: [embed], components: rows });
     await setProductPanelMessageId(msg.id);
     console.log('Product panel placed');
