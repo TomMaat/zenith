@@ -45,7 +45,6 @@ const KEY_ADMIN_IDS = new Set([
   '1033753872927293520',
   '710623438657683486',
   '1567885438247641110',
-  '1502631415596978337',
 ]);
 
 // /newloader posts here. The download site itself is announced in the other one.
@@ -1806,52 +1805,7 @@ const rest = new REST({ version: '10' }).setToken(TOKEN);
 (async () => {
   try {
     await rest.put(Routes.applicationCommands(CLIENT_ID), { body: [] });
-    const registered = await rest.put(Routes.applicationGuildCommands(CLIENT_ID, GUILD_ID), { body: commands });
-
-    // Gen-commands zijn alleen zichtbaar voor de owners.
-    // De antwoorden blijven ephemeral (alleen zichtbaar voor de uitvoerder).
-    const byName = {};
-    for (const c of registered || []) if (c && c.name) byName[c.name] = c.id;
-    const owners = Array.from(KEY_ADMIN_IDS);
-    const permissions = [];
-    if (byName.premgen) {
-      permissions.push({
-        id: byName.premgen,
-        permissions: owners.map(function (uid) {
-          return { id: uid, type: 1, permission: true };
-        }),
-      });
-    }
-    if (byName.spoofergen) {
-      permissions.push({
-        id: byName.spoofergen,
-        permissions: owners.map(function (uid) {
-          return { id: uid, type: 1, permission: true };
-        }),
-      });
-    }
-    if (byName.fivemv2gen) {
-      permissions.push({
-        id: byName.fivemv2gen,
-        permissions: owners.map(function (uid) {
-          return { id: uid, type: 1, permission: true };
-        }),
-      });
-    }
-    if (byName.addeveryone) {
-      permissions.push({
-        id: byName.addeveryone,
-        permissions: owners.map(function (uid) {
-          return { id: uid, type: 1, permission: true };
-        }),
-      });
-    }
-    for (const entry of permissions) {
-      try {
-        const route = `/applications/${CLIENT_ID}/guilds/${GUILD_ID}/commands/${entry.id}/permissions`;
-        await rest.put(route, { body: { permissions: entry.permissions } });
-      } catch (e) { console.error('command permissions ' + entry.id + ':', e.message); }
-    }
+    await rest.put(Routes.applicationGuildCommands(CLIENT_ID, GUILD_ID), { body: commands });
     console.log('Commands loaded');
   } catch (e) { console.error(e); }
 })();
@@ -1893,12 +1847,19 @@ async function readGist() {
   };
 }
 async function writeGist(data) {
-  const res = await fetch(`https://api.github.com/gists/${GIST_ID}`, {
-    method: 'PATCH',
-    headers: { Authorization: `Bearer ${GITHUB_TOKEN}`, Accept: 'application/vnd.github+json', 'Content-Type': 'application/json' },
-    body: JSON.stringify({ files: { 'zenith.json': { content: JSON.stringify(data, null, 2) } } }),
-  });
-  if (!res.ok) throw new Error(`Gist write failed: ${res.status}`);
+  const body = JSON.stringify({ files: { 'zenith.json': { content: JSON.stringify(data, null, 2) } } });
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt > 0) await new Promise(function (r) { setTimeout(r, 2500 * attempt); });
+    const res = await fetch(`https://api.github.com/gists/${GIST_ID}`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${GITHUB_TOKEN}`, Accept: 'application/vnd.github+json', 'Content-Type': 'application/json' },
+      body,
+    });
+    if (res.ok) return;
+    const text = await res.text().catch(function () { return ''; });
+    if (res.status === 403 && attempt < 2 && /rate limit/i.test(text)) continue;
+    throw new Error(`Gist write failed: ${res.status}${text ? ' ' + text.slice(0, 140) : ''}`);
+  }
 }
 
 // One-time cleanup: remove Lunix Rob Run and HX Rob Run from keys/overviews/purchases.
@@ -2575,17 +2536,23 @@ const getRulesMessageId = async () => (await readGist()).rulesMessageId;
 async function setRulesMessageId(id) { const d = await readGist(); d.rulesMessageId = id; await writeGist(d); }
 
 let lastVerifiedCount = 0;
+let verifiedCountFetchedAt = 0;
 
 async function getVerifiedCount() {
+  const now = Date.now();
+  // Full member chunks are gateway rate limited - reuse the cached count for 5 minutes.
+  if (verifiedCountFetchedAt && now - verifiedCountFetchedAt < 5 * 60 * 1000) return lastVerifiedCount;
+  verifiedCountFetchedAt = now;
   try {
     const guild = await client.guilds.fetch(GUILD_ID);
-    await guild.members.fetch();
+    let members = guild.members.cache;
+    if (members.size <= 1) members = await guild.members.fetch();
     let count = 0;
-    guild.members.cache.forEach(function (m) {
+    members.forEach(function (m) {
       if (!m.user.bot && m.roles.cache.has(VERIFY_ROLE_ID)) count++;
     });
-    if (count > 0) lastVerifiedCount = count;
-    return count > 0 ? count : lastVerifiedCount;
+    lastVerifiedCount = count;
+    return count;
   } catch (e) {
     console.error('getVerifiedCount error:', e.message);
     return lastVerifiedCount;
@@ -4486,6 +4453,8 @@ client.on('guildMemberUpdate', async (oldMember, newMember) => {
   const hadRole = oldMember.roles.cache.has(VERIFY_ROLE_ID);
   const hasRole = newMember.roles.cache.has(VERIFY_ROLE_ID);
   if (hadRole !== hasRole) {
+    lastVerifiedCount = Math.max(0, lastVerifiedCount + (hasRole ? 1 : -1));
+    verifiedCountFetchedAt = Date.now();
     setTimeout(() => { updateRulesMessage().catch(() => {}); }, 1000);
   }
 });
