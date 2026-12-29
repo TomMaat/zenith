@@ -1608,22 +1608,34 @@ async function logFivemEvent(title, fields) {
 let loginState = { status: 'starting', error: null };
 let gatewayCheck = { status: 'pending' };
 let tokenCheck = { status: 'pending' };
-fetch('https://discord.com/api/v10/users/@me', {
-  headers: { Authorization: 'Bot ' + TOKEN },
-}).then(function (r) {
-  return r.text().then(function (t) {
+const DISCORD_UA = 'DiscordBot (https://zenith-h8r1.onrender.com, 1.0.0)';
+
+// Render's shared IP can get a Cloudflare 429 from discord.com. Keep probing so
+// /botstatus shows the real state instead of a one-time boot result.
+async function probeDiscord() {
+  try {
+    const r = await fetch('https://discord.com/api/v10/gateway', { headers: { 'User-Agent': DISCORD_UA } });
+    const t = await r.text();
+    gatewayCheck = { status: r.ok ? 'ok' : 'http_' + r.status, http: r.status, body: t.slice(0, 300) };
+    if (r.status === 429) console.error('[discord] 429 on /gateway (Cloudflare block / rate limit from this server IP)');
+  } catch (e) {
+    gatewayCheck = { status: 'error', error: e && e.message ? e.message : String(e) };
+  }
+  try {
+    const r = await fetch('https://discord.com/api/v10/users/@me', {
+      headers: { Authorization: 'Bot ' + TOKEN, 'User-Agent': DISCORD_UA },
+    });
+    const t = await r.text();
     let j = null;
     try { j = JSON.parse(t); } catch (e) {}
-    tokenCheck = { status: r.status === 200 ? 'valid' : 'invalid', http: r.status,
+    tokenCheck = { status: r.status === 200 ? 'valid' : 'http_' + r.status, http: r.status,
                    id: j && j.id ? j.id : null, username: j && j.username ? j.username : null };
-  });
-}).catch(function (e) { tokenCheck = { status: 'error', error: e && e.message ? e.message : String(e) }; });
-fetch('https://discord.com/api/v10/gateway')
-  .then(function (r) { return r.text().then(function (t) { gatewayCheck = { status: 'ok', http: r.status, body: t.slice(0, 160) }; }); })
-  .catch(function (e) { gatewayCheck = { status: 'error', error: e && e.message ? e.message : String(e) }; });
-setTimeout(function () {
-  if (!client.readyAt && loginState.status === 'starting') loginState.status = 'no READY after 30s';
-}, 30000);
+  } catch (e) {
+    tokenCheck = { status: 'error', error: e && e.message ? e.message : String(e) };
+  }
+}
+probeDiscord();
+const probeInterval = setInterval(function () { if (!client.readyAt) probeDiscord(); }, 60000);
 
 // ===== HTTP =====
 const siteApi = createSiteApi(() => client);
@@ -4493,6 +4505,8 @@ client.on('channelDelete', async (channel) => {
 // ===== Ready =====
 client.once('ready', async () => {
   loginState.status = 'ready';
+  clearTimeout(loginWatchdog);
+  clearInterval(probeInterval);
   console.log(`Online as ${client.user.tag}`);
   startStatusInterval();
   startExpiryInterval();
@@ -4533,11 +4547,41 @@ client.once('ready', async () => {
   await restoreGiveaways();
 });
 
-client.login(TOKEN).then(function () {
-  loginState.status = 'token accepted, waiting for READY';
-}).catch(function (e) {
-  loginState.status = 'failed';
-  loginState.error = e && e.message ? e.message : String(e);
-  console.error('Discord login failed:', loginState.error);
-  setTimeout(function () { process.exit(1); }, 20000);
-});
+// Retry login forever with backoff. A Cloudflare 429 on the Render IP can hang
+// client.login() without an error, so a watchdog destroys the client and retries.
+let loginAttempt = 0;
+let loginWatchdog = null;
+let loginRetryTimer = null;
+
+function scheduleLoginRetry(reason) {
+  if (loginRetryTimer) return;
+  loginAttempt++;
+  const wait = Math.min(120000, 15000 * loginAttempt);
+  console.error('[login] ' + reason + '. Retry #' + loginAttempt + ' in ' + Math.round(wait / 1000) + 's');
+  loginRetryTimer = setTimeout(function () {
+    loginRetryTimer = null;
+    startLogin();
+  }, wait);
+}
+
+function startLogin() {
+  loginState = { status: 'starting', error: null };
+  clearTimeout(loginWatchdog);
+  client.login(TOKEN).then(function () {
+    loginState.status = 'token accepted, waiting for READY';
+  }).catch(function (e) {
+    loginState.status = 'failed';
+    loginState.error = e && e.message ? e.message : String(e);
+    console.error('Discord login failed:', loginState.error);
+    try { client.destroy(); } catch (err) {}
+    scheduleLoginRetry('login failed');
+  });
+  loginWatchdog = setTimeout(function () {
+    if (client.readyAt) return;
+    loginState.status = 'no READY after 45s';
+    try { client.destroy(); } catch (err) {}
+    scheduleLoginRetry('no READY after 45s');
+  }, 45000);
+}
+
+startLogin();
